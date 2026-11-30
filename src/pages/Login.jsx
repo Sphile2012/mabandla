@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
@@ -7,14 +7,19 @@ import BrandLogo from '@/components/BrandLogo';
 import { toast } from 'sonner';
 import { setToken, getToken } from '@/api/client';
 import { prince } from '@/api/princeClient';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function Login() {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({ email: '', username: '', password: '' });
+  const location = useLocation();
+  const [formData, setFormData] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [confirmationEmail, setConfirmationEmail] = useState(location.state?.confirmationEmail || '');
+  const [confirmationMessage, setConfirmationMessage] = useState(location.state?.confirmationMessage || '');
+  const [resendingConfirmation, setResendingConfirmation] = useState(false);
 
   const requestedReturnUrl = new URLSearchParams(window.location.search).get('return_url');
   const isSafeReturnUrl = requestedReturnUrl?.startsWith('/')
@@ -54,11 +59,62 @@ export default function Login() {
 
   const set = (field) => (e) => setFormData((previous) => ({ ...previous, [field]: e.target.value }));
 
+  const handleGoogleCredential = async (credential) => {
+    setError('');
+    setLoading(true);
+    try {
+      const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+      const response = await fetch(`${baseUrl}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json();
+      if (data.confirmationRequired || data.code === 'CONFIRMATION_DELIVERY_FAILED') {
+        setConfirmationEmail(data.email || '');
+        setConfirmationMessage(data.message || data.error);
+        return;
+      }
+      if (!response.ok) throw new Error(data.error || 'Google sign-in failed.');
+      if (!data.token) throw new Error('The server response did not include a login token.');
+
+      setToken(data.token);
+      toast.success('Welcome back!');
+      navigate(data.user?.grade ? returnUrl : createPageUrl('CompleteProfile'), { replace: true });
+    } catch (googleError) {
+      console.error('Google sign-in error:', googleError);
+      setError(googleError.message || 'Google sign-in failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    setResendingConfirmation(true);
+    setError('');
+    try {
+      const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+      const response = await fetch(`${baseUrl}/auth/resend-confirmation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: confirmationEmail }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not resend the confirmation link.');
+      setConfirmationMessage(data.message);
+      toast.success('If your account needs confirmation, a new link is on its way.');
+    } catch (resendError) {
+      setError(resendError.message || 'Could not resend the confirmation link.');
+    } finally {
+      setResendingConfirmation(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (!formData.email && !formData.username) {
+    if (!formData.email) {
       setError('Please enter your email address.');
       return;
     }
@@ -74,18 +130,18 @@ export default function Login() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: formData.email || null,
-          username: formData.username || null,
+          email: formData.email,
           password: formData.password,
         }),
       });
 
       if (!response.ok) {
         let errorMessage = `Server error (${response.status})`;
+        let responseData = {};
         const contentType = response.headers.get('content-type');
 
         if (contentType?.includes('application/json')) {
-          const responseData = await response.json();
+          responseData = await response.json();
           errorMessage = responseData.error || responseData.message || errorMessage;
         }
 
@@ -93,6 +149,10 @@ export default function Login() {
           errorMessage = 'API endpoint not found. Please ensure the backend server is running.';
         } else if (response.status === 401) {
           errorMessage = 'Invalid email or password. Please check your credentials.';
+        } else if (responseData.code === 'EMAIL_NOT_VERIFIED') {
+          setConfirmationEmail(formData.email);
+          setConfirmationMessage(errorMessage);
+          return;
         } else if (response.status === 500) {
           errorMessage = 'Server error. Please try again later.';
         }
@@ -158,25 +218,33 @@ export default function Login() {
                 {error}
               </div>
             )}
+            {confirmationMessage && (
+              <div role="status" className="mb-5 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+                <p>{confirmationMessage}</p>
+                {confirmationEmail && (
+                  <button
+                    type="button"
+                    onClick={handleResendConfirmation}
+                    disabled={resendingConfirmation}
+                    className="mt-2 font-semibold underline underline-offset-2 disabled:opacity-60"
+                  >
+                    {resendingConfirmation ? 'Sending...' : 'Resend confirmation link'}
+                  </button>
+                )}
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
                 <label htmlFor="loginId" className="mb-2 block text-sm font-semibold text-slate-700">Email address</label>
                 <input
                   id="loginId"
-                  name="username"
-                  type="text"
+                  name="email"
+                  type="email"
                   autoComplete="username"
                   placeholder="you@example.com"
-                  value={formData.email || formData.username}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setFormData((previous) => ({
-                      ...previous,
-                      email: value.includes('@') ? value : '',
-                      username: value.includes('@') ? '' : value,
-                    }));
-                  }}
+                  value={formData.email}
+                  onChange={set('email')}
                   className="h-12 w-full rounded-xl border border-violet-100 bg-[#fbfaff] px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-violet-200 focus:border-violet-500 focus:bg-white focus:ring-4 focus:ring-violet-100"
                   required
                 />
@@ -228,6 +296,13 @@ export default function Login() {
                 ) : 'Sign in'}
               </button>
             </form>
+
+            <div className="my-6 flex items-center gap-3 text-xs font-medium text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" />
+              OR
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+            <GoogleSignInButton onCredential={handleGoogleCredential} disabled={loading} />
 
             <p className="mt-8 text-center text-sm text-slate-500">
               Don&apos;t have an account?{' '}

@@ -18,12 +18,20 @@ async function request(method, path, body, options = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = 'Bearer ' + token;
 
-  const res = await fetch(BASE_URL + path, {
-    method,
-    headers,
-    body: body != null ? JSON.stringify(body) : undefined,
-    ...options,
-  });
+  let res;
+  try {
+    res = await fetch(BASE_URL + path, {
+      method,
+      headers,
+      body: body != null ? JSON.stringify(body) : undefined,
+      ...options,
+    });
+  } catch (error) {
+    const networkError = new Error('Unable to reach the server. Check your internet connection and try again.');
+    networkError.status = 503;
+    networkError.data = { error: 'Offline', message: networkError.message };
+    throw networkError;
+  }
 
   if (!res.ok) {
     let errData;
@@ -94,6 +102,11 @@ const functions = {
   submitDailyChallengeAnswer: (answer) => request('POST', '/functions/dailyChallenge/submit', { answer }),
 };
 
+const admin = {
+  listUsers: () => request('GET', '/admin/users'),
+  updateUserRole: (id, role) => request('PATCH', `/admin/users/${encodeURIComponent(id)}/role`, { role }),
+};
+
 const integrations = {
   Core: {
     UploadFile: async ({ file, kind }) => {
@@ -134,7 +147,7 @@ const entities = {
   Feedback: makeEntity('Feedback'),
 };
 
-export const apiClient = { auth, entities, functions, integrations };
+export const apiClient = { auth, entities, functions, admin, integrations };
 export { setToken, getToken };
 
 export function getApiBaseUrl() {

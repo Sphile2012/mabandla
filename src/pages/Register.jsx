@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { setToken } from '@/api/client';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 
@@ -37,6 +38,42 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
+
+  const continueAfterSignIn = (user) => {
+    setToken(user.token);
+    toast.success('Welcome to Prince Math Academy!');
+    navigate(user.user?.grade ? createPageUrl('Home') : createPageUrl('CompleteProfile'));
+  };
+
+  const handleGoogleCredential = async (credential) => {
+    setLoadingGoogle(true);
+    setError('');
+    try {
+      const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+      const response = await fetch(`${baseUrl}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+      });
+      const data = await response.json();
+      if (data.confirmationRequired || data.code === 'CONFIRMATION_DELIVERY_FAILED') {
+        navigate(createPageUrl('Login'), {
+          replace: true,
+          state: { confirmationEmail: data.email || '', confirmationMessage: data.message || data.error },
+        });
+        return;
+      }
+      if (!response.ok) throw new Error(data.error || 'Google sign-in failed.');
+      if (!data.token) throw new Error('The server response did not include a login token.');
+      continueAfterSignIn(data);
+    } catch (googleError) {
+      console.error('Google sign-in error:', googleError);
+      setError(googleError.message || 'Google sign-in failed. Please try again.');
+    } finally {
+      setLoadingGoogle(false);
+    }
+  };
 
   const set = (field) => (e) => setFormData(prev => ({ ...prev, [field]: e.target.value }));
   const setSelect = (field) => (value) => setFormData(prev => ({ ...prev, [field]: value }));
@@ -68,10 +105,9 @@ export default function Register() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Registration failed');
-
-      // Save token using the centralized function
-      setToken(data.token);
+      if (!res.ok && data.code !== 'CONFIRMATION_DELIVERY_FAILED') {
+        throw new Error(data.error || 'Registration failed');
+      }
 
       // Save extra profile data to complete after login
       sessionStorage.setItem('pendingRegistration', JSON.stringify({
@@ -83,8 +119,14 @@ export default function Register() {
         account_type: formData.account_type,
       }));
 
-      toast.success('Account created! Setting up your profile...');
-      navigate(createPageUrl('CompleteProfile'));
+      toast.success('Account created. Check your email to confirm your address.');
+      navigate(createPageUrl('Login'), {
+        replace: true,
+        state: {
+          confirmationEmail: formData.email,
+          confirmationMessage: data.message || data.error,
+        },
+      });
     } catch (err) {
       console.error('Registration error:', err);
       if (err.name === 'TypeError' && err.message.includes('fetch')) {
@@ -123,6 +165,15 @@ export default function Register() {
               {error}
             </div>
           )}
+
+          <div className="mb-5">
+            <GoogleSignInButton onCredential={handleGoogleCredential} disabled={loadingGoogle} />
+          </div>
+          <div className="mb-5 flex items-center gap-3 text-xs font-medium text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            OR CREATE AN ACCOUNT WITH EMAIL
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Full Name */}
@@ -308,7 +359,7 @@ export default function Register() {
             {/* Submit */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || loadingGoogle}
               className="mt-2 h-12 w-full rounded-xl bg-[#16377a] font-bold text-white shadow-[0_8px_20px_rgba(22,55,122,0.2)] transition-all hover:-translate-y-0.5 hover:bg-[#0b2456] disabled:pointer-events-none disabled:opacity-50"
             >
               {loading ? (

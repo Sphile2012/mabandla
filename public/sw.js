@@ -157,7 +157,7 @@ async function networkOnly(request) {
   } catch (error) {
     return new Response(JSON.stringify({
       error: 'Offline',
-      message: 'You are offline. Live lesson and account data is unavailable.'
+      message: 'Unable to reach the Prince Math server. Check your internet connection and try again.'
     }), {
       status: 503,
       headers: { 'Content-Type': 'application/json' }

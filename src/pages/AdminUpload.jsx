@@ -17,6 +17,7 @@ import {
   CheckCircle,
   Megaphone,
   RotateCcw,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,7 +54,7 @@ export default function AdminUpload() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [activeTab, setActiveTab] = useState('videos'); // 'videos' or 'announcements'
+  const [activeTab, setActiveTab] = useState('videos');
   const [announcementDialogOpen, setAnnouncementDialogOpen] = useState(false);
   const [editingAnnouncement, setEditingAnnouncement] = useState(null);
   const [formData, setFormData] = useState({
@@ -85,9 +86,9 @@ export default function AdminUpload() {
     queryFn: () => prince.entities.Video.list('-created_date', 200),
   });
 
-  const { data: allUsers = [] } = useQuery({
+  const { data: allUsers = [], isLoading: usersLoading, error: usersError } = useQuery({
     queryKey: ['users'],
-    queryFn: () => prince.entities.User.list(),
+    queryFn: () => prince.admin.listUsers(),
     enabled: user?.role === 'admin',
   });
 
@@ -107,6 +108,15 @@ export default function AdminUpload() {
     queryKey: ['video-progress'],
     queryFn: () => prince.entities.VideoProgress.list('-created_date', 500),
     enabled: user?.role === 'admin',
+  });
+
+  const updateUserRoleMutation = useMutation({
+    mutationFn: ({ id, role }) => prince.admin.updateUserRole(id, role),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      toast.success('Account role updated.');
+    },
+    onError: (error) => toast.error(error.message || 'Could not update account role.'),
   });
 
   const createVideoMutation = useMutation({
@@ -325,12 +335,12 @@ export default function AdminUpload() {
               </div>
               <div>
                 <h1 className="text-lg sm:text-xl font-bold text-slate-800">
-                  {activeTab === 'videos' ? 'Video Management' : 'Announcements'}
+                  {activeTab === 'videos' ? 'Video Management' : activeTab === 'announcements' ? 'Announcements' : 'User Roles'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500">
                   {activeTab === 'videos'
                     ? `${videos.length} lessons uploaded`
-                    : `${announcements.length} announcements`}
+                    : activeTab === 'announcements' ? `${announcements.length} announcements` : `${allUsers.length} accounts`}
                 </p>
               </div>
             </div>
@@ -352,6 +362,15 @@ export default function AdminUpload() {
               >
                 <Megaphone className="w-4 h-4 mr-1.5" />
                 Announcements
+              </Button>
+              <Button
+                variant={activeTab === 'users' ? 'default' : 'outline'}
+                onClick={() => setActiveTab('users')}
+                className="text-sm"
+                size="sm"
+              >
+                <Users className="w-4 h-4 mr-1.5" />
+                Users
               </Button>
               {activeTab === 'videos' && (
                 <Button
@@ -409,6 +428,53 @@ export default function AdminUpload() {
                         <div className="w-full h-full flex items-center justify-center">
                           <Video className="w-4 h-4 text-slate-400" />
                         </div>
+                      )}
+
+                      {activeTab === 'users' && (
+                        <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+                          <div className="border-b border-slate-100 px-4 py-4 sm:px-6">
+                            <h2 className="font-semibold text-slate-800">Account roles</h2>
+                            <p className="mt-1 text-sm text-slate-500">Review email confirmation and assign student, teacher, or administrator access.</p>
+                          </div>
+                          {usersError ? (
+                            <p role="alert" className="p-6 text-center text-sm text-red-700">{usersError.message || 'Could not load user accounts.'}</p>
+                          ) : usersLoading ? (
+                            <div className="p-8 text-center text-slate-400">Loading user accounts...</div>
+                          ) : allUsers.length === 0 ? (
+                            <div className="p-8 text-center text-slate-400">No user accounts found.</div>
+                          ) : (
+                            <div className="divide-y divide-slate-100">
+                              {allUsers.map((account) => (
+                                <div key={account.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-sm font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p>
+                                    <p className="truncate text-sm text-slate-500">{account.email}</p>
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                      {account.grade && <span>{account.grade}</span>}
+                                      <Badge variant={account.email_verified ? 'outline' : 'secondary'} className="text-xs">
+                                        {account.email_verified ? 'Email confirmed' : 'Email pending'}
+                                      </Badge>
+                                    </div>
+                                  </div>
+                                  <Select
+                                    value={account.role || 'student'}
+                                    onValueChange={(role) => updateUserRoleMutation.mutate({ id: account.id, role })}
+                                    disabled={updateUserRoleMutation.isPending || account.id === user?.id}
+                                  >
+                                    <SelectTrigger className="w-full sm:w-44" aria-label={`Role for ${account.email}`}>
+                                      <SelectValue placeholder="Choose a role" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="student">Student</SelectItem>
+                                      <SelectItem value="teacher">Teacher</SelectItem>
+                                      <SelectItem value="admin">Administrator</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </section>
                       )}
                     </div>
 

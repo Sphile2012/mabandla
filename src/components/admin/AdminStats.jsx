@@ -7,7 +7,7 @@ export default function AdminStats({ videos, users, xpEvents, videoProgress }) {
   const totalViews = videos.reduce((sum, v) => sum + (v.views || 0), 0);
   const avgViewsPerVideo = videos.length > 0 ? Math.round(totalViews / videos.length) : 0;
 
-  const students = users.filter(u => u.role !== 'admin');
+  const students = users.filter(u => !['admin', 'teacher'].includes(u.role));
   const activeSubscriptions = students.filter(u => u.subscription_active).length;
   const totalXP = students.reduce((sum, u) => sum + (u.xp || 0), 0);
   const avgXPPerStudent = students.length > 0 ? Math.round(totalXP / students.length) : 0;

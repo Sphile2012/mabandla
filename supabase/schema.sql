@@ -9,6 +9,9 @@ create table if not exists users (
   id                    text primary key default gen_random_uuid()::text,
   email                 text unique not null,
   password_hash         text,
+  email_verified        boolean not null default false,
+  email_confirmation_token_hash text,
+  email_confirmation_expires timestamptz,
   full_name             text,
   phone_number          text,
   grade                 text,
@@ -29,6 +32,12 @@ create table if not exists users (
   created_at            timestamptz default now(),
   created_date          timestamptz default now()
 );
+
+-- Existing accounts predate confirmation emails; preserve their access while
+-- requiring confirmation for accounts created by the updated auth routes.
+alter table users add column if not exists email_verified boolean not null default true;
+alter table users add column if not exists email_confirmation_token_hash text;
+alter table users add column if not exists email_confirmation_expires timestamptz;
 
 -- ── Videos ────────────────────────────────────────────────────────────────────
 create table if not exists videos (
@@ -515,6 +524,62 @@ create table if not exists download_log (
 alter table download_log alter column video_id type text using video_id::text;
 create index if not exists download_log_user_time_idx on download_log (user_email, created_at desc);
 
+create or replace function public.reserve_note_download(
+  p_user_email text,
+  p_video_id text,
+  p_daily_limit integer,
+  p_lesson_limit integer
+)
+returns table(allowed boolean, remaining integer, reason text)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  account_id text;
+  daily_count integer;
+  lesson_count integer;
+begin
+  if p_daily_limit < 1 or p_lesson_limit < 1 or p_user_email is null or p_video_id is null then
+    raise exception 'Invalid download reservation request.';
+  end if;
+
+  select id into account_id
+  from public.users
+  where email = p_user_email
+  for update;
+
+  if account_id is null then
+    return query select false, 0, 'account_not_found'::text;
+    return;
+  end if;
+
+  select count(*)::integer,
+         (count(*) filter (where video_id = p_video_id))::integer
+    into daily_count, lesson_count
+  from public.download_log
+  where user_email = p_user_email
+    and created_at >= now() - interval '24 hours';
+
+  if daily_count >= p_daily_limit then
+    return query select false, 0, 'daily_limit'::text;
+    return;
+  end if;
+  if lesson_count >= p_lesson_limit then
+    return query select false, 0, 'lesson_limit'::text;
+    return;
+  end if;
+
+  insert into public.download_log (user_email, video_id)
+  values (p_user_email, p_video_id);
+
+  return query select true, p_daily_limit - daily_count - 1, null::text;
+end;
+$$;
+
+revoke all on function public.reserve_note_download(text, text, integer, integer) from public, anon, authenticated;
+grant execute on function public.reserve_note_download(text, text, integer, integer) to service_role;
+
 -- One row per PayFast payment (pf_payment_id is unique) so a replayed notification
 -- can never grant a subscription twice. applied_at marks successful subscription activation.
 create table if not exists payments (
@@ -531,6 +596,88 @@ create table if not exists payments (
 );
 create index if not exists payments_user_idx on payments (user_id, created_at desc);
 alter table payments add column if not exists applied_at timestamptz;
+
+create or replace function public.apply_payfast_payment(
+  p_pf_payment_id text,
+  p_user_id text,
+  p_grade text,
+  p_tier text,
+  p_amount numeric
+)
+returns table(applied boolean, user_email text, reason text)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  payment_row public.payments%rowtype;
+  account_row public.users%rowtype;
+  payment_time timestamptz := now();
+  subscription_end timestamptz;
+begin
+  select * into payment_row
+  from public.payments
+  where pf_payment_id = p_pf_payment_id
+  for update;
+
+  if not found then
+    return query select false, null::text, 'payment_not_found'::text;
+    return;
+  end if;
+  if payment_row.applied_at is not null then
+    return query select false, null::text, 'already_applied'::text;
+    return;
+  end if;
+  if payment_row.status <> 'COMPLETE'
+    or payment_row.user_id <> p_user_id
+    or payment_row.grade <> p_grade
+    or payment_row.tier <> p_tier
+    or payment_row.amount is null
+    or abs(payment_row.amount - p_amount) > 0.01
+    or p_grade not in ('Grade 10', 'Grade 11', 'Grade 12')
+    or (p_tier = 'Standard' and p_amount <> 100)
+    or (p_tier = 'Premium' and p_amount <> 150)
+    or p_tier not in ('Standard', 'Premium') then
+    raise exception 'Payment details do not match the confirmed plan.';
+  end if;
+
+  select * into account_row
+  from public.users
+  where id = p_user_id
+  for update;
+
+  if not found then
+    return query select false, null::text, 'user_not_found'::text;
+    return;
+  end if;
+
+  subscription_end := greatest(
+    payment_time,
+    case
+      when account_row.subscription_active and account_row.subscription_end_date is not null
+        then account_row.subscription_end_date
+      else payment_time
+    end
+  ) + interval '1 month';
+
+  update public.users
+  set subscription_tier = p_tier,
+      grade = p_grade,
+      subscription_grade = p_grade,
+      subscription_end_date = subscription_end,
+      subscription_active = true
+  where id = p_user_id;
+
+  update public.payments
+  set applied_at = payment_time
+  where pf_payment_id = p_pf_payment_id;
+
+  return query select true, account_row.email, null::text;
+end;
+$$;
+
+revoke all on function public.apply_payfast_payment(text, text, text, text, numeric) from public, anon, authenticated;
+grant execute on function public.apply_payfast_payment(text, text, text, text, numeric) to service_role;
 
 -- ── Row Level Security ────────────────────────────────────────────────────────
 -- Browsers never talk to Supabase directly: every request goes through the API,

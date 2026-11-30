@@ -45,7 +45,7 @@ const desktopPrimaryPages = new Set(['Home', 'Categories', 'Practice', 'DailyCha
 
 function checkAccess(user) {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin' || user.role === 'teacher') return true;
   const now = new Date();
   if (user.trial_end_date && new Date(user.trial_end_date) > now) return true;
   if (user.subscription_active && user.subscription_end_date && new Date(user.subscription_end_date) > now) return true;
@@ -134,7 +134,7 @@ export default function Layout({ children, currentPageName }) {
                       </DropdownMenuItem>
                     );
                   })}
-                  {(isAdmin || isTeacher) && (
+                  {isAdmin && (
                     <>
                       <DropdownMenuSeparator className="bg-white/10" />
                       <DropdownMenuItem asChild>
@@ -208,7 +208,7 @@ export default function Layout({ children, currentPageName }) {
                         <DropdownMenuSeparator className="bg-white/10" />
                         <DropdownMenuItem asChild>
                           <Link to={createPageUrl('AdminUpload')} className="cursor-pointer rounded-xl text-cyan-400">
-                            <Shield className="w-4 h-4 mr-2" /> {isAdmin ? 'Admin Panel' : 'Teacher Panel'}
+                            <Shield className="w-4 h-4 mr-2" /> Admin Panel
                           </Link>
                         </DropdownMenuItem>
                       </>
@@ -259,10 +259,10 @@ export default function Layout({ children, currentPageName }) {
                     </Link>
                   );
                 })}
-                {(isAdmin || isTeacher) && (
+                {isAdmin && (
                   <Link to={createPageUrl('AdminUpload')} onClick={() => setMobileMenuOpen(false)}>
                     <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-cyan-400">
-                      <Shield className="w-5 h-5" />{isAdmin ? 'Admin Panel' : 'Teacher Panel'}
+                      <Shield className="w-5 h-5" />Admin Panel
                     </button>
                   </Link>
                 )}
@@ -288,7 +288,7 @@ export default function Layout({ children, currentPageName }) {
       </nav>
 
       {/* Main */}
-      <main className={`${isCover ? 'min-h-screen' : 'min-h-[calc(100vh-4rem)]'} ${isCover || ['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword'].includes(currentPageName) ? '' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>{children}</main>
+      <main className={`${isCover ? 'min-h-screen' : 'min-h-[calc(100vh-4rem)]'} ${isCover || ['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword', 'ConfirmAccount'].includes(currentPageName) ? '' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>{children}</main>
 
       {/* Footer */}
       <footer className={`app-footer hidden border-t border-white/[0.06] bg-white/[0.02] pb-20 ${isCover ? '' : 'md:block'}`}>
@@ -309,7 +309,7 @@ export default function Layout({ children, currentPageName }) {
         </div>
       </footer>
 
-      {!isCover && !['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword'].includes(currentPageName) && (
+      {!isCover && !['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword', 'ConfirmAccount'].includes(currentPageName) && (
         <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-50 border-t border-violet-100 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(116,64,234,0.10)] backdrop-blur-xl dark:border-white/10 dark:bg-[#0d0a1f]/95">
           <div className="mx-auto grid h-16 max-w-lg grid-cols-5 px-2">
             {bottomNavItems.map((item) => {

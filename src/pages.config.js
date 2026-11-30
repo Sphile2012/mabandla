@@ -10,6 +10,7 @@ import Categories from './pages/Categories';
 import Certificates from './pages/Certificates';
 import ChangePassword from './pages/ChangePassword';
 import CompleteProfile from './pages/CompleteProfile';
+import ConfirmAccount from './pages/ConfirmAccount';
 import DailyChallenge from './pages/DailyChallenge';
 import DownloadApp from './pages/DownloadApp';
 import Favorites from './pages/Favorites';
@@ -46,6 +47,7 @@ export const PAGES = {
     "Certificates": Certificates,
     "ChangePassword": ChangePassword,
     "CompleteProfile": CompleteProfile,
+    "ConfirmAccount": ConfirmAccount,
     "DailyChallenge": DailyChallenge,
     "DownloadApp": DownloadApp,
     "Favorites": Favorites,

@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
+import { canWatchVideo } from '@/lib/access';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
@@ -64,29 +65,7 @@ export default function VideoPlayer() {
   const favoriteVideoIds = favorites.map(f => f.video_id);
   const isFavorited = favoriteVideoIds.includes(videoId);
 
-  // Check if user has active access to watch this video
-  const hasAccess = () => {
-    if (!user || !video) return false;
-    if (user.role === 'admin') return true;
-    
-    const now = new Date();
-
-    // Check active trial
-    if (user.trial_end_date && new Date(user.trial_end_date) > now) return true;
-    
-    // Check active paid subscription (check end_date too if available)
-    if (user.subscription_active && user.subscription_tier && user.subscription_tier !== 'Trial') {
-      const notExpired = !user.subscription_end_date || new Date(user.subscription_end_date) > now;
-      if (notExpired) {
-        if (user.subscription_tier === 'Premium') return true;
-        if (user.subscription_tier === 'Standard' && (video.tier === 'Standard' || !video.tier)) return true;
-      }
-    }
-    
-    return false;
-  };
-
-  const canWatch = hasAccess();
+  const canWatch = canWatchVideo(user, video);
 
   const [downloading, setDownloading] = useState(false);
   const handleDownloadNotes = async () => {

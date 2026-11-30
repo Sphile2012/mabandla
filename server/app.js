@@ -40,6 +40,19 @@ const requiredConfigErrors = [];
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const JWT_SECRET = process.env.JWT_SECRET;
+const isPayfastSandbox = () => process.env.PAYFAST_SANDBOX === 'true';
+const getPayfastCredentials = () => isPayfastSandbox()
+  ? {
+    merchantId: process.env.PAYFAST_SANDBOX_MERCHANT_ID,
+    merchantKey: process.env.PAYFAST_SANDBOX_MERCHANT_KEY,
+    passphrase: process.env.PAYFAST_SANDBOX_PASSPHRASE,
+  }
+  : {
+    merchantId: process.env.PAYFAST_MERCHANT_ID,
+    merchantKey: process.env.PAYFAST_MERCHANT_KEY,
+    passphrase: process.env.PAYFAST_PASSPHRASE,
+  };
+const payfastHost = () => (isPayfastSandbox() ? 'https://sandbox.payfast.co.za' : 'https://www.payfast.co.za');
 let supabase = null;
 
 if (!supabaseUrl || !supabaseServiceKey) {
@@ -112,20 +125,23 @@ const limiter = (windowMs, max, message) => rateLimit({
 app.use('/api', limiter(60_000, 300, 'Too many requests. Please slow down.'));
 app.use('/api/auth/login', limiter(15 * 60_000, 10, 'Too many login attempts. Try again in 15 minutes.'));
 app.use('/api/auth/register', limiter(60 * 60_000, 10, 'Too many sign-ups from this network. Try again later.'));
-app.use(['/api/auth/forgot-password', '/api/auth/verify-otp', '/api/auth/reset-password'],
+app.use(['/api/auth/forgot-password', '/api/auth/verify-otp', '/api/auth/reset-password',
+  '/api/auth/confirm-email', '/api/auth/resend-confirmation'],
   limiter(15 * 60_000, 10, 'Too many reset attempts. Try again in 15 minutes.'));
+app.use('/api/auth/google', limiter(15 * 60_000, 10, 'Too many Google sign-in attempts. Try again later.'));
 app.use('/api/functions/downloadNotes', limiter(60_000, 10, 'Too many download requests. Please wait.'));
 app.use('/api/functions/trackVideoView', limiter(60_000, 30, 'Too many video view requests. Please wait.'));
 
 app.get('/api/health', async (_req, res) => {
-  const paymentConfiguration = process.env.PAYFAST_MERCHANT_ID
-    && process.env.PAYFAST_MERCHANT_KEY
-    && process.env.PAYFAST_PASSPHRASE
+  const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
+  const paymentConfiguration = merchantId && merchantKey && passphrase
     ? 'configured'
     : 'not_configured';
   const emailConfiguration = process.env.SMTP_USER && process.env.SMTP_PASS
+    && getAppOrigin()
     ? 'configured'
     : 'not_configured';
+  const googleConfiguration = process.env.GOOGLE_CLIENT_ID ? 'configured' : 'not_configured';
 
   if (requiredConfigErrors.length) {
     return res.status(503).json({
@@ -133,12 +149,15 @@ app.get('/api/health', async (_req, res) => {
       database: 'not_configured',
       payments: paymentConfiguration,
       email: emailConfiguration,
+      google: googleConfiguration,
       errors: requiredConfigErrors,
     });
   }
 
   try {
-    const { error } = await supabase.from('users').select('id').limit(1);
+    const { error } = await supabase.from('users')
+      .select('id')
+      .limit(1);
     if (error) {
       console.error('Database health check failed:', error.message);
       return res.status(503).json({
@@ -146,6 +165,7 @@ app.get('/api/health', async (_req, res) => {
         database: 'unavailable',
         payments: paymentConfiguration,
         email: emailConfiguration,
+        google: googleConfiguration,
         errors: ['The database connection could not be verified.'],
       });
     }
@@ -155,6 +175,7 @@ app.get('/api/health', async (_req, res) => {
       database: 'connected',
       payments: paymentConfiguration,
       email: emailConfiguration,
+      google: googleConfiguration,
     });
   } catch (error) {
     console.error('Database health check failed:', error.message);
@@ -163,6 +184,7 @@ app.get('/api/health', async (_req, res) => {
       database: 'unavailable',
       payments: paymentConfiguration,
       email: emailConfiguration,
+      google: googleConfiguration,
       errors: ['The database connection could not be verified.'],
     });
   }
@@ -241,10 +263,75 @@ async function requireAdmin(req, res, next) {
   });
 }
 
+const ASSIGNABLE_ROLES = new Set(['student', 'teacher', 'admin']);
+
+app.get('/api/admin/users', requireAdmin, async (_req, res) => {
+  const { data, error } = await supabase.from('users')
+    .select('id,email,full_name,grade,role,subscription_active,xp,level,current_streak,longest_streak,created_at,created_date')
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) {
+    console.error('Admin user list could not be loaded:', error.message);
+    return res.status(503).json({ error: 'Could not load user accounts. Please try again later.' });
+  }
+  res.json((data || []).map((account) => ({
+    ...account,
+    email_verified: account.email_verified !== false,
+  })));
+});
+
+app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
+  const { role } = req.body;
+  if (!ASSIGNABLE_ROLES.has(role)) {
+    return res.status(400).json({ error: 'Choose a valid account role.' });
+  }
+  if (req.params.id === req.user.id && role !== 'admin') {
+    return res.status(409).json({ error: 'You cannot remove your own administrator role.' });
+  }
+
+  const { data: target, error: lookupError } = await supabase.from('users')
+    .select('id,role').eq('id', req.params.id).maybeSingle();
+  if (lookupError) {
+    console.error('Admin role lookup failed:', lookupError.message);
+    return res.status(503).json({ error: 'Could not update this account role. Please try again later.' });
+  }
+  if (!target) return res.status(404).json({ error: 'Account not found.' });
+
+  if (target.role === 'admin' && role !== 'admin') {
+    const { count, error: countError } = await supabase.from('users')
+      .select('id', { count: 'exact', head: true }).eq('role', 'admin');
+    if (countError) {
+      console.error('Admin role count failed:', countError.message);
+      return res.status(503).json({ error: 'Could not verify administrator accounts. Please try again later.' });
+    }
+    if (count <= 1) {
+      return res.status(409).json({ error: 'At least one administrator account must remain.' });
+    }
+  }
+
+  const { data, error } = await supabase.from('users').update({ role })
+    .eq('id', target.id)
+    .select('id,email,full_name,grade,role,created_at,created_date')
+    .single();
+  if (error) {
+    console.error('Admin role update failed:', error.message);
+    return res.status(503).json({ error: 'Could not update this account role. Please try again later.' });
+  }
+  res.json(data ? { ...data, email_verified: data.email_verified !== false } : data);
+});
+
 function safeUser(user) {
   if (!user) return user;
   const safe = { ...user };
-  for (const field of ['password_hash', 'otp_hash', 'otp_expires', 'otp_attempts', 'otp_verified']) delete safe[field];
+  for (const field of [
+    'password_hash',
+    'email_confirmation_token_hash',
+    'email_confirmation_expires',
+    'otp_hash',
+    'otp_expires',
+    'otp_attempts',
+    'otp_verified',
+  ]) delete safe[field];
   return safe;
 }
 
@@ -266,7 +353,17 @@ function sanitiseProfile(body) {
 }
 
 // Columns that must never be used to filter or sort (they would act as an oracle on private data).
-const HIDDEN_COLUMNS = new Set(['password_hash', 'otp_hash', 'otp_expires', 'otp_attempts', 'otp_verified', 'notes_url', 'password_changed_at']);
+const HIDDEN_COLUMNS = new Set([
+  'password_hash',
+  'email_confirmation_token_hash',
+  'email_confirmation_expires',
+  'otp_hash',
+  'otp_expires',
+  'otp_attempts',
+  'otp_verified',
+  'notes_url',
+  'password_changed_at',
+]);
 function columnAllowed(entity, column, user) {
   if (typeof column !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(column)) return false;
   if (user?.role === 'admin') return !HIDDEN_COLUMNS.has(column) || column === 'notes_url';
@@ -325,6 +422,11 @@ app.post('/api/auth/start-trial', requireAuth, async (req, res) => {
 });
 
 // POST /api/auth/register  — email + password sign-up
+async function supportsEmailConfirmation() {
+  const { error } = await supabase.from('users').select('email_verified').limit(1);
+  return !error;
+}
+
 app.post('/api/auth/register', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const full_name = String(req.body.full_name || '').trim();
@@ -332,19 +434,42 @@ app.post('/api/auth/register', async (req, res) => {
   if (!/^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email) || typeof password !== 'string' || password.length < 8 || password.length > 128 || !full_name || full_name.length > 100) {
     return res.status(400).json({ error: 'A valid email, a name, and a password of at least 8 characters are required.' });
   }
-  const { data: existing } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
+  const { data: existing, error: existingError } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
+  if (existingError) {
+    console.error('Registration account lookup failed:', existingError.message);
+    return res.status(503).json({ error: 'Could not create your account. Please try again later.' });
+  }
   if (existing) return res.status(409).json({ error: 'An account with this email already exists.' });
+
+  if (!(await supportsEmailConfirmation())) {
+    return res.status(503).json({
+      code: 'DATABASE_SCHEMA_NOT_READY',
+      error: 'Account confirmation is not available yet. The database email-confirmation migration must be applied.',
+    });
+  }
 
   const hash = await bcrypt.hash(password, 12);
   const id = uuidv4();
   const { data, error } = await supabase
     .from('users')
-    .insert({ id, email, password_hash: hash, full_name, role: 'student' })
+    .insert({ id, email, password_hash: hash, full_name, role: 'student', email_verified: false })
     .select()
     .single();
-  if (error) return res.status(400).json({ error: error.message });
-  const token = signToken(data.id);
-  res.json({ token, user: safeUser(data) });
+  if (error) {
+    console.error('Registration account could not be created:', error.message);
+    return res.status(400).json({ error: 'Could not create your account. Please try again.' });
+  }
+  try {
+    await sendConfirmationEmail(data);
+  } catch (mailError) {
+    console.error('Account confirmation email failed:', mailError.message);
+    return res.status(503).json({
+      code: 'CONFIRMATION_DELIVERY_FAILED',
+      email,
+      error: 'Your account was created, but the confirmation email could not be sent. Request a new link.',
+    });
+  }
+  res.status(201).json({ confirmationRequired: true, message: 'Check your email for a link to confirm your account.' });
 });
 
 // POST /api/auth/login
@@ -358,8 +483,226 @@ app.post('/api/auth/login', async (req, res) => {
   // Always run a hash comparison so response time doesn't reveal whether the account exists
   const valid = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
   if (error || !user || !valid) return res.status(401).json({ error: 'Invalid credentials' });
+  if (user.email_verified === false) {
+    return res.status(403).json({
+      code: 'EMAIL_NOT_VERIFIED',
+      error: 'Please confirm your email before signing in.',
+    });
+  }
   const token = signToken(user.id);
   res.json({ token, user: safeUser(user) });
+});
+
+function getAppOrigin() {
+  const origin = process.env.APP_ORIGIN || process.env.DEPLOY_PRIME_URL || process.env.URL || process.env.DEPLOY_URL;
+  if (!origin) return '';
+  try {
+    const url = new URL(origin);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
+    if (url.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(url.hostname)) return '';
+    if (url.pathname !== '/' || url.search || url.hash) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+async function sendConfirmationEmail(user) {
+  const mailer = getMailer();
+  const appOrigin = getAppOrigin();
+  if (!mailer || !appOrigin) {
+    throw new Error('SMTP credentials and an app origin are required for confirmation email delivery.');
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const { error: saveTokenError } = await supabase.from('users').update({
+    email_confirmation_token_hash: tokenHash,
+    email_confirmation_expires: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  }).eq('id', user.id).eq('email_verified', false);
+  if (saveTokenError) throw new Error(`Could not save confirmation token: ${saveTokenError.message}`);
+
+  const confirmationLink = `${appOrigin}/ConfirmAccount?token=${encodeURIComponent(token)}`;
+  try {
+    const delivery = await mailer.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: user.email,
+      subject: 'Confirm your Prince Math Academy account',
+      text: `Confirm your email address by opening this link within 24 hours:\n\n${confirmationLink}\n\nIf you did not create this account, you can ignore this email.`,
+      html: `<div style="font-family:sans-serif"><h2>Prince Math Academy</h2><p>Confirm your email address to finish creating your account.</p><p><a href="${confirmationLink}" style="display:inline-block;padding:12px 18px;background:#7c3aed;color:#fff;text-decoration:none;border-radius:10px;font-weight:600">Confirm account</a></p><p style="font-size:12px;color:#64748b">If the button does not work, open this link: <a href="${confirmationLink}">${confirmationLink}</a></p><p>This link expires in 24 hours. If you did not create this account, ignore this email.</p></div>`,
+    });
+    const accepted = delivery.accepted?.some((recipient) => {
+      const address = typeof recipient === 'string' ? recipient : recipient.address;
+      return typeof address === 'string' && address.toLowerCase() === user.email.toLowerCase();
+    });
+    if (!accepted) throw new Error('SMTP server did not accept the confirmation email.');
+  } catch (mailError) {
+    const { error: clearTokenError } = await supabase.from('users').update({
+      email_confirmation_token_hash: null,
+      email_confirmation_expires: null,
+    }).eq('id', user.id).eq('email_confirmation_token_hash', tokenHash);
+    if (clearTokenError) console.error('Failed to clear undelivered confirmation token:', clearTokenError.message);
+    throw mailError;
+  }
+}
+
+// POST /api/auth/confirm-email
+app.post('/api/auth/confirm-email', async (req, res) => {
+  const { token } = req.body;
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ error: 'Confirmation link is invalid or expired.' });
+  }
+
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const { data: user, error } = await supabase.from('users').update({
+    email_verified: true,
+    email_confirmation_token_hash: null,
+    email_confirmation_expires: null,
+  }).eq('email_confirmation_token_hash', tokenHash)
+    .gt('email_confirmation_expires', new Date().toISOString())
+    .eq('email_verified', false)
+    .select('*')
+    .maybeSingle();
+  if (error) {
+    console.error('Account email could not be confirmed:', error.message);
+    return res.status(503).json({ error: 'Could not confirm your account. Please try again later.' });
+  }
+  if (!user) return res.status(400).json({ error: 'Confirmation link is invalid or expired, or has already been used.' });
+  res.json({ token: signToken(user.id), user: safeUser(user) });
+});
+
+// POST /api/auth/resend-confirmation
+app.post('/api/auth/resend-confirmation', async (req, res) => {
+  const email = normaliseEmail(req.body.email);
+  if (!email) return res.status(400).json({ error: 'Email is required.' });
+  if (!(await supportsEmailConfirmation())) {
+    return res.status(503).json({
+      error: 'Account confirmation is not available until the database email-confirmation migration is applied.',
+    });
+  }
+  const { data: user, error } = await supabase.from('users')
+    .select('id,email,full_name,email_verified').eq('email', email).maybeSingle();
+  if (error) {
+    console.error('Confirmation resend account lookup failed:', error.message);
+    return res.status(503).json({ error: 'Could not request a confirmation link. Please try again later.' });
+  }
+  if (!user || user.email_verified !== false) {
+    return res.json({ message: 'If this account needs confirmation, a new link will be sent.' });
+  }
+  try {
+    await sendConfirmationEmail(user);
+  } catch (mailError) {
+    console.error('Confirmation resend email failed:', mailError.message);
+    return res.status(503).json({ error: 'The confirmation email could not be sent. Please try again later.' });
+  }
+  res.json({ message: 'If this account needs confirmation, a new link will be sent.' });
+});
+
+// POST /api/auth/google
+app.post('/api/auth/google', async (req, res) => {
+  const { credential } = req.body;
+  if (!process.env.GOOGLE_CLIENT_ID) {
+    return res.status(503).json({ error: 'Google sign-in is not configured on this server.' });
+  }
+  if (typeof credential !== 'string' || !credential) {
+    return res.status(400).json({ error: 'Google sign-in could not be verified.' });
+  }
+
+  let claims;
+  try {
+    const googleResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!googleResponse.ok) return res.status(401).json({ error: 'Google sign-in could not be verified.' });
+    claims = await googleResponse.json();
+  } catch (googleError) {
+    console.error('Google credential verification failed:', googleError.message);
+    return res.status(503).json({ error: 'Google sign-in is temporarily unavailable. Please try again.' });
+  }
+
+  const issuedAt = Number(claims.iat);
+  const expiresAt = Number(claims.exp);
+  const email = normaliseEmail(claims.email);
+  const validIssuer = ['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss);
+  if (
+    claims.aud !== process.env.GOOGLE_CLIENT_ID
+    || !validIssuer
+    || !claims.sub
+    || !email
+    || !(claims.email_verified === 'true' || claims.email_verified === true)
+    || !Number.isFinite(expiresAt)
+    || expiresAt <= Date.now() / 1000
+    || !Number.isFinite(issuedAt)
+    || issuedAt > Date.now() / 1000 + 60
+  ) {
+    return res.status(401).json({ error: 'Google sign-in could not be verified.' });
+  }
+
+  let { data: user, error: userError } = await supabase.from('users')
+    .select('*').eq('email', email).maybeSingle();
+  if (userError) {
+    console.error('Google account lookup failed:', userError.message);
+    return res.status(503).json({ error: 'Could not sign in with Google. Please try again later.' });
+  }
+
+  if (!user) {
+    const fullName = typeof claims.name === 'string' && claims.name.trim()
+      ? claims.name.trim().slice(0, 100)
+      : email.split('@')[0];
+    const confirmationEnabled = await supportsEmailConfirmation();
+    const result = await supabase.from('users').insert({
+      id: uuidv4(),
+      email,
+      password_hash: null,
+      full_name: fullName,
+      role: 'student',
+      ...(confirmationEnabled ? { email_verified: false } : {}),
+    }).select().single();
+    user = result.data;
+    userError = result.error;
+    if (userError?.code === '23505') {
+      const retry = await supabase.from('users').select('*').eq('email', email).maybeSingle();
+      user = retry.data;
+      userError = retry.error;
+    }
+    if (userError || !user) {
+      console.error('Google account could not be created:', userError?.message || 'No account returned.');
+      return res.status(503).json({ error: 'Could not create your account. Please try again later.' });
+    }
+  } else if (user.email_verified === false && await supportsEmailConfirmation()) {
+    // Google has already verified the address. Existing accounts must not be
+    // forced back through an email-confirmation link.
+    const { data: verifiedUser, error: verificationError } = await supabase.from('users').update({
+      email_verified: true,
+      email_confirmation_token_hash: null,
+      email_confirmation_expires: null,
+    }).eq('id', user.id).select('*').single();
+    if (verificationError) {
+      console.error('Existing Google account could not be verified:', verificationError.message);
+      return res.status(503).json({ error: 'Could not complete Google sign-in. Please try again.' });
+    }
+    user = verifiedUser;
+  }
+
+  if (user.email_verified === false) {
+    try {
+      await sendConfirmationEmail(user);
+    } catch (mailError) {
+      console.error('Google account confirmation email failed:', mailError.message);
+      return res.status(503).json({
+        code: 'CONFIRMATION_DELIVERY_FAILED',
+        email: user.email,
+        error: 'Your account was created, but the confirmation email could not be sent. Request a new link.',
+      });
+    }
+    return res.status(202).json({
+      confirmationRequired: true,
+      email: user.email,
+      message: 'Check your email for a link to confirm your account.',
+    });
+  }
+
+  res.json({ token: signToken(user.id), user: safeUser(user) });
 });
 
 // ─── Password Reset with OTP ──────────────────────────────────────────────
@@ -421,7 +764,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   }
 
   try {
-    const appOrigin = (process.env.APP_ORIGIN || '').replace(/\/$/, '');
+    const appOrigin = getAppOrigin();
     const resetLink = appOrigin ? `${appOrigin}/ResetPassword?email=${encodeURIComponent(email)}` : '';
     const delivery = await mailer.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
@@ -449,15 +792,24 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 });
 
 async function checkOtp(email, otp) {
-  const { data: u } = await supabase.from('users')
+  const { data: u, error: lookupError } = await supabase.from('users')
     .select('id,otp_hash,otp_expires,otp_attempts,otp_verified').eq('email', email).maybeSingle();
+  if (lookupError) {
+    console.error('Password reset code lookup failed:', lookupError.message);
+    return { serviceError: true };
+  }
   if (!u || !u.otp_hash) return { error: 'Invalid or expired code' };
   if (new Date(u.otp_expires) < new Date()) return { error: 'Code has expired' };
   if ((u.otp_attempts || 0) >= 5) return { error: 'Too many attempts. Request a new code.' };
   const expected = Buffer.from(u.otp_hash);
   const given = Buffer.from(hashOtp(email, String(otp)));
   if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
-    await supabase.from('users').update({ otp_attempts: (u.otp_attempts || 0) + 1 }).eq('id', u.id);
+    const { error: attemptError } = await supabase.from('users')
+      .update({ otp_attempts: (u.otp_attempts || 0) + 1 }).eq('id', u.id);
+    if (attemptError) {
+      console.error('Password reset attempt could not be recorded:', attemptError.message);
+      return { serviceError: true };
+    }
     return { error: 'Invalid code' };
   }
   return { user: u };
@@ -468,8 +820,14 @@ app.post('/api/auth/verify-otp', async (req, res) => {
   const { otp } = req.body;
   if (!email || !otp) return res.status(400).json({ error: 'Email and OTP are required' });
   const result = await checkOtp(email, otp);
+  if (result.serviceError) return res.status(503).json({ error: 'Could not verify the code. Please try again later.' });
   if (result.error) return res.status(400).json({ error: result.error });
-  await supabase.from('users').update({ otp_verified: true }).eq('id', result.user.id);
+  const { error: verifyError } = await supabase.from('users')
+    .update({ otp_verified: true }).eq('id', result.user.id);
+  if (verifyError) {
+    console.error('Password reset code could not be marked verified:', verifyError.message);
+    return res.status(503).json({ error: 'Could not verify the code. Please try again later.' });
+  }
   res.json({ message: 'Code verified successfully.' });
 });
 
@@ -482,6 +840,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
   if (new_password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
 
   const result = await checkOtp(email, otp);
+  if (result.serviceError) return res.status(503).json({ error: 'Could not verify the code. Please try again later.' });
   if (result.error) return res.status(400).json({ error: result.error });
   if (!result.user.otp_verified) return res.status(400).json({ error: 'Please verify your code first' });
 
@@ -496,9 +855,11 @@ app.post('/api/auth/reset-password', async (req, res) => {
 // ─── Access control ──────────────────────────────────────────────────────────
 function userHasVideoAccess(user, video) {
   if (!user || !video) return false;
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin' || user.role === 'teacher') return true;
   const now = new Date();
-  if (user.trial_end_date && new Date(user.trial_end_date) > now) return true;
+  if (user.trial_end_date && new Date(user.trial_end_date) > now) {
+    return !video.tier || video.tier === 'Standard';
+  }
   if (user.subscription_active && user.subscription_tier && user.subscription_tier !== 'Trial') {
     const notExpired = !user.subscription_end_date || new Date(user.subscription_end_date) > now;
     // The purchased grade is fixed at payment time; never fall back to the editable profile grade.
@@ -571,6 +932,9 @@ app.get('/api/entities/:entity', authenticatePrivateEntityRead, async (req, res)
   }
 
   let query = supabase.from(TABLE(entity)).select(entity === 'User' ? PUBLIC_USER_FIELDS : '*');
+  if (entity === 'User' && req.user.role !== 'admin') {
+    query = query.eq('id', req.user.id);
+  }
   if (req.user && req.user.role !== 'admin') {
     if (['Favorite', 'XPEvent', 'Notification', 'VideoProgress', 'Feedback'].includes(entity)) {
       query = query.eq('user_email', req.user.email);
@@ -918,9 +1282,7 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
     return res.status(400).json({ error: 'Missing or invalid grade/tier' });
   }
 
-  const merchantId = process.env.PAYFAST_MERCHANT_ID;
-  const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  const passphrase = process.env.PAYFAST_PASSPHRASE || '';
+  const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
   // PayFast requires a passphrase for recurring subscriptions.
   if (!merchantId || !merchantKey || !passphrase) return res.status(503).json({ error: 'Payments are not configured yet.' });
   const paymentUrl = `${payfastHost()}/eng/process`;
@@ -1063,8 +1425,6 @@ app.post('/api/functions/validateVideoUpload', requireAdmin, (req, res) => {
 // ─── PayFast Webhook ──────────────────────────────────────────────────────────
 const PAYFAST_PLANS = { Standard: 100, Premium: 150 };
 const PAYFAST_GRADES = ['Grade 10', 'Grade 11', 'Grade 12'];
-const payfastHost = () => (process.env.PAYFAST_SANDBOX === 'true' ? 'https://sandbox.payfast.co.za' : 'https://www.payfast.co.za');
-
 const safeEqual = (a, b) => {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
@@ -1074,8 +1434,7 @@ const safeEqual = (a, b) => {
 app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), express.urlencoded({ extended: true, limit: '20kb' }), async (req, res) => {
   try {
     const raw = req.body || {};
-    const passphrase = process.env.PAYFAST_PASSPHRASE || '';
-    const merchantId = process.env.PAYFAST_MERCHANT_ID;
+    const { merchantId, passphrase } = getPayfastCredentials();
     if (!merchantId || !passphrase) return res.status(503).send('Payments not configured');
 
     // 1. Signature: every posted field, in the order PayFast sent them.
@@ -1115,7 +1474,6 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
     const planOk = PAYFAST_GRADES.includes(grade) && PAYFAST_PLANS[tier] !== undefined;
 
     // 4. Record the payment once. A replayed notification hits the unique key.
-    let payment = null;
     const paymentRow = {
       id: uuidv4(),
       pf_payment_id: pfPaymentId,
@@ -1127,62 +1485,69 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
       status: raw.payment_status || null,
     };
     const { data: insertedPayment, error: insertError } = await supabase.from('payments').insert(paymentRow).select().maybeSingle();
+    let payment = insertedPayment || paymentRow;
     if (insertError) {
       if (insertError.code === '23505') {
         const { data: existingPayment, error: existingError } = await supabase.from('payments')
           .select('*').eq('pf_payment_id', pfPaymentId).maybeSingle();
         if (existingError || !existingPayment) throw existingError || new Error('Payment record unavailable');
-        payment = existingPayment;
+        if (existingPayment.applied_at) return res.send('OK');
+        if (raw.payment_status !== 'COMPLETE' && existingPayment.status === 'COMPLETE') return res.send('OK');
+
+        const { data: updatedPayment, error: updatePaymentError } = await supabase.from('payments')
+          .update({
+            m_payment_id: raw.m_payment_id || null,
+            user_id: userId || null,
+            grade: grade || null,
+            tier: tier || null,
+            amount: Number.isFinite(amount) ? amount : null,
+            status: raw.payment_status || null,
+          })
+          .eq('pf_payment_id', pfPaymentId)
+          .is('applied_at', null)
+          .select()
+          .maybeSingle();
+        if (updatePaymentError) throw updatePaymentError;
+        payment = updatedPayment || existingPayment;
       } else {
         throw insertError;
       }
-    } else {
-      payment = insertedPayment || paymentRow;
     }
 
-    if ((payment.status || raw.payment_status) !== 'COMPLETE') return res.send('OK');
+    if (payment.applied_at) return res.send('OK');
+    if (raw.payment_status !== 'COMPLETE') return res.send('OK');
     if (payment.applied_at) return res.send('OK');
 
-    if (!userId || !planOk || Math.abs(amount - PAYFAST_PLANS[tier]) > 0.01) {
+    if (!userId || !planOk || !Number.isFinite(amount) || Math.abs(amount - PAYFAST_PLANS[tier]) > 0.01) {
       console.error('PayFast ITN: amount/plan mismatch');
       return res.status(400).send('Invalid payment details');
     }
 
-    const { data: user, error: userError } = await supabase.from('users')
-      .select('id,email,subscription_active,subscription_end_date').eq('id', userId).maybeSingle();
-    if (userError) throw userError;
-    if (!user) {
+    const { data: application, error: activationError } = await supabase.rpc('apply_payfast_payment', {
+      p_pf_payment_id: pfPaymentId,
+      p_user_id: userId,
+      p_grade: grade,
+      p_tier: tier,
+      p_amount: amount,
+    });
+    if (activationError) {
+      console.error('PayFast ITN: subscription activation failed:', activationError.message);
+      return res.status(503).send('Subscription activation failed');
+    }
+    const result = application?.[0];
+    if (result?.reason === 'already_applied') return res.send('OK');
+    if (result?.reason === 'user_not_found') {
       console.error('PayFast ITN: unknown user');
       return res.status(400).send('Unknown user');
     }
-
-    // Renewals extend from the current end date instead of wasting paid time.
-    const now = new Date();
-    const currentEnd = user.subscription_active && user.subscription_end_date ? new Date(user.subscription_end_date) : now;
-    const subscriptionEndDate = new Date(Math.max(now.getTime(), currentEnd.getTime()));
-    subscriptionEndDate.setMonth(subscriptionEndDate.getMonth() + 1);
-
-    const { error: activationError } = await supabase.from('users').update({
-      subscription_tier: tier,
-      grade,
-      subscription_grade: grade,
-      subscription_end_date: subscriptionEndDate.toISOString(),
-      subscription_active: true,
-    }).eq('id', user.id);
-    if (activationError) {
-      console.error('PayFast ITN: subscription activation failed:', activationError.message);
-      return res.status(500).send('Subscription activation failed');
-    }
-
-    const { error: appliedError } = await supabase.from('payments')
-      .update({ applied_at: new Date().toISOString() }).eq('pf_payment_id', pfPaymentId);
-    if (appliedError) {
-      console.error('PayFast ITN: could not mark payment applied:', appliedError.message);
+    if (!result?.applied) {
+      console.error('PayFast ITN: payment could not be applied:', result?.reason || 'No result');
+      return res.status(503).send('Subscription activation failed');
     }
 
     const { error: notificationError } = await supabase.from('notifications').insert({
       id: uuidv4(),
-      user_email: user.email,
+      user_email: result.user_email,
       message: `Your ${grade} ${tier} subscription is now active!`,
       is_read: false,
     });
@@ -1252,8 +1617,12 @@ app.post('/api/upload', requireAdmin, limiter(60_000, 30, 'Too many uploads. Ple
 });
 
 // ─── Limited notes downloads ─────────────────────────────────────────────────
-const DOWNLOAD_LIMIT_PER_DAY = Number(process.env.DOWNLOAD_LIMIT_PER_DAY) || 5;
-const DOWNLOAD_LIMIT_PER_LESSON = Number(process.env.DOWNLOAD_LIMIT_PER_LESSON) || 3;
+const downloadLimit = (value, fallback) => {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+const DOWNLOAD_LIMIT_PER_DAY = downloadLimit(process.env.DOWNLOAD_LIMIT_PER_DAY, 5);
+const DOWNLOAD_LIMIT_PER_LESSON = downloadLimit(process.env.DOWNLOAD_LIMIT_PER_LESSON, 3);
 
 app.post('/api/functions/downloadNotes', requireAuth, async (req, res) => {
   const { video_id } = req.body;
@@ -1265,31 +1634,45 @@ app.post('/api/functions/downloadNotes', requireAuth, async (req, res) => {
     return res.status(403).json({ error: 'Subscribe to unlock this lesson’s notes.' });
   }
 
-  const isAdmin = req.user.role === 'admin';
+  const isStaff = req.user.role === 'admin' || req.user.role === 'teacher';
   let remaining = null;
-  if (!isAdmin) {
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { data: logs, error: logError } = await supabase.from('download_log')
-      .select('video_id').eq('user_email', req.user.email).gte('created_at', dayAgo);
-    if (logError) return res.status(500).json({ error: 'Could not check your download allowance.' });
-    const today = logs?.length || 0;
-    const forLesson = (logs || []).filter((l) => l.video_id === video_id).length;
-    if (today >= DOWNLOAD_LIMIT_PER_DAY) {
-      return res.status(429).json({ error: `Daily limit reached (${DOWNLOAD_LIMIT_PER_DAY} downloads per 24 hours). Try again tomorrow.`, remaining: 0 });
-    }
-    if (forLesson >= DOWNLOAD_LIMIT_PER_LESSON) {
-      return res.status(429).json({ error: `You have downloaded these notes ${DOWNLOAD_LIMIT_PER_LESSON} times already today.`, remaining: 0 });
-    }
-    await supabase.from('download_log').insert({ id: uuidv4(), user_email: req.user.email, video_id });
-    remaining = DOWNLOAD_LIMIT_PER_DAY - today - 1;
-  }
-
   let url = video.notes_url;
   if (url.startsWith('private:')) {
     const { data, error } = await supabase.storage.from(PRIVATE_BUCKET)
       .createSignedUrl(url.slice('private:'.length), 60, { download: `${(video.title || 'notes').replace(/[^\w -]/g, '')}.pdf` });
     if (error) return res.status(500).json({ error: 'Could not prepare the download.' });
     url = data.signedUrl;
+  }
+
+  if (!isStaff) {
+    const { data: reservation, error: reservationError } = await supabase.rpc('reserve_note_download', {
+      p_user_email: req.user.email,
+      p_video_id: video_id,
+      p_daily_limit: DOWNLOAD_LIMIT_PER_DAY,
+      p_lesson_limit: DOWNLOAD_LIMIT_PER_LESSON,
+    });
+    if (reservationError) {
+      console.error('Download allowance could not be reserved:', reservationError.message);
+      return res.status(503).json({ error: 'Could not check your download allowance. Please try again later.' });
+    }
+
+    const result = reservation?.[0];
+    if (!result?.allowed) {
+      if (result?.reason === 'daily_limit') {
+        return res.status(429).json({
+          error: `Daily limit reached (${DOWNLOAD_LIMIT_PER_DAY} downloads per 24 hours). Try again tomorrow.`,
+          remaining: 0,
+        });
+      }
+      if (result?.reason === 'lesson_limit') {
+        return res.status(429).json({
+          error: `You have downloaded these notes ${DOWNLOAD_LIMIT_PER_LESSON} times already today.`,
+          remaining: 0,
+        });
+      }
+      return res.status(403).json({ error: 'Your download allowance could not be verified.' });
+    }
+    remaining = result.remaining;
   }
   res.json({ url, remaining: remaining ?? null, limit: DOWNLOAD_LIMIT_PER_DAY });
 });

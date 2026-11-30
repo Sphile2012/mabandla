@@ -8,12 +8,10 @@
  *   admin / teacher — full access to everything
  */
 
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'admin@princemath.co.za';
-
 /** Returns true if the user is an admin or teacher */
 export function isAdminOrTeacher(user) {
   if (!user) return false;
-  return user.role === 'admin' || user.role === 'teacher' || user.email === ADMIN_EMAIL;
+  return user.role === 'admin' || user.role === 'teacher';
 }
 
 /** Returns true if the user has any active access (trial or paid) */
@@ -51,8 +49,10 @@ export function canWatchVideo(user, video) {
     user.subscription_tier !== 'Trial' &&
     (!user.subscription_end_date || new Date(user.subscription_end_date) > now)
   ) {
-    if (user.subscription_tier === 'Premium') return true;          // R150 — all videos
-    if (user.subscription_tier === 'Standard') return videoTier === 'Standard'; // R100 — Standard only
+    const sameGrade = !video.grade || (user.subscription_grade && video.grade === user.subscription_grade);
+    if (!sameGrade) return false;
+    if (user.subscription_tier === 'Premium') return true;
+    if (user.subscription_tier === 'Standard') return videoTier === 'Standard';
   }
 
   return false;
