@@ -54,8 +54,34 @@ export default function PayFastButton({ grade, tier, price, highlighted, color }
       });
 
       document.body.appendChild(form);
+      const paymentOrigin = new URL(paymentUrl).origin;
+      let checkoutTimeout;
+      const handlePolicyViolation = (event) => {
+        if (event.effectiveDirective !== 'form-action') return;
+        if (event.blockedURI) {
+          let blockedOrigin;
+          try {
+            blockedOrigin = new URL(event.blockedURI, window.location.href).origin;
+          } catch {
+            return;
+          }
+          if (blockedOrigin !== paymentOrigin) return;
+        }
+
+        document.removeEventListener('securitypolicyviolation', handlePolicyViolation);
+        window.clearTimeout(checkoutTimeout);
+        form.remove();
+        toast.error('PayFast checkout was blocked by the site security policy. Please refresh and try again.');
+        setLoading(false);
+      };
+      document.addEventListener('securitypolicyviolation', handlePolicyViolation);
+      checkoutTimeout = window.setTimeout(() => {
+        document.removeEventListener('securitypolicyviolation', handlePolicyViolation);
+        form.remove();
+        toast.error('PayFast checkout did not open. Check your PayFast account before retrying.');
+        setLoading(false);
+      }, 15000);
       form.submit();
-      // Note: don't remove form — browser needs it during redirect
     } catch (error) {
       console.error('Payment error:', error);
       toast.error('Payment failed: ' + (error.message || 'Please try again'));
