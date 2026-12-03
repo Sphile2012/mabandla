@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMonthlySubscriptionFields, generatePayfastSignature } from './payfast.js';
+import { createMonthlySubscriptionFields, generatePayfastSignature, pfEncode } from './payfast.js';
 
 describe('generatePayfastSignature', () => {
   it('orders recurring fields as required by PayFast', () => {
@@ -13,28 +13,43 @@ describe('generatePayfastSignature', () => {
     });
   });
 
-  it('uses PayFast form encoding for special characters and spaces', () => {
-    const data = {
-      merchant_id: '10000100',
-      merchant_key: '46f0cd694581a',
-      item_name: "Maths! 'Basics' (R100)*~",
-    };
-
-    // Expected signature verified against PayFast documentation format
-    // item_name=Maths!+'Basics'+%28R100%29*~&merchant_id=10000100&merchant_key=46f0cd694581a&passphrase=demo+pass!
-    const signature = generatePayfastSignature(data, 'demo pass!');
-    
-    // Verify the signature is consistent and properly formatted (32 hex chars)
-    assert.ok(/^[a-f0-9]{32}$/.test(signature), 'Signature should be 32 hex characters');
-    // Verify sorting is alphabetical (merchant_id, merchant_key, item_name order after sort)
-    assert.equal(signature, generatePayfastSignature(data, 'demo pass!'));
+  it('uses PHP form encoding for characters that encodeURIComponent leaves unescaped', () => {
+    assert.equal(pfEncode(" !'()*~ + "), '%21%27%28%29%2A%7E+%2B');
   });
 
-  it('sorts parameters alphabetically and omits blank values', () => {
-    const signature = generatePayfastSignature({ first: 'one', blank: '', second: 'two' }, null);
+  it('preserves submitted form field order and omits blank values', () => {
+    const data = {
+      merchant_id: '123456',
+      merchant_key: 'keyABC',
+      return_url: 'https://princemath.co.za/PaymentSuccess',
+      cancel_url: 'https://princemath.co.za/Pricing',
+      notify_url: 'https://princemath.co.za/api/payfast-webhook',
+      name_first: 'Student',
+      name_last: 'User',
+      email_address: 'student@example.com',
+      m_payment_id: 'user123_1713261600000',
+      amount: '100.00',
+      item_name: 'Grade 10 Standard Subscription',
+      item_description: 'Monthly subscription for Grade 10 Mathematics - Standard Plan',
+      custom_str1: 'user123',
+      custom_str2: 'Grade 10',
+      custom_str3: 'Standard',
+      subscription_type: '1',
+      billing_date: '2026-04-17',
+      recurring_amount: '100.00',
+      frequency: '3',
+      cycles: '0',
+      optional: '',
+    };
 
-    // Signature should be the same regardless of input order
-    assert.equal(signature, generatePayfastSignature({ first: 'one', second: 'two' }, null));
-    assert.equal(signature, generatePayfastSignature({ second: 'two', first: 'one' }, null));
+    assert.equal(generatePayfastSignature(data, 'test pass'), '0e4109f2204762431448c350affcfa8e');
+    assert.notEqual(
+      generatePayfastSignature({ second: 'two', first: 'one' }, null),
+      generatePayfastSignature({ first: 'one', second: 'two' }, null),
+    );
+    assert.equal(
+      generatePayfastSignature({ first: 'one', blank: '', second: 'two' }, null),
+      generatePayfastSignature({ first: 'one', second: 'two' }, null),
+    );
   });
 });

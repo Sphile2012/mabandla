@@ -1555,13 +1555,13 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
     const { merchantId, passphrase } = getPayfastCredentials();
     if (!merchantId || !passphrase) return res.status(503).send('Payments not configured');
 
-    // 1. Signature validation: PayFast requires alphabetical key ordering
-    const sortedKeys = Object.keys(raw).filter((k) => k !== 'signature').sort();
-    const pairs = sortedKeys.map((k) => `${k}=${pfEncode(raw[k] ?? '')}`);
-    // Add passphrase for signature validation (must match the generation format)
-    pairs.push(`passphrase=${pfEncode(passphrase)}`);
+    // Keep the received field order; PayFast signs the exact order used in its form.
+    const signatureFields = Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'signature'));
+    const pairs = Object.keys(raw)
+      .filter((key) => key !== 'signature')
+      .map((key) => `${key}=${pfEncode(raw[key] ?? '')}`);
     const paramString = pairs.join('&');
-    const expectedSignature = crypto.createHash('md5').update(paramString).digest('hex');
+    const expectedSignature = generatePayfastSignature(signatureFields, passphrase);
     if (!safeEqual(String(raw.signature || '').toLowerCase(), expectedSignature)) {
       console.error('PayFast ITN: invalid signature');
       return res.status(400).send('Invalid signature');
