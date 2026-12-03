@@ -1,23 +1,23 @@
-functionsDirectory = "C:\\Users\\Phumeh\\Downloads\\math-mastery-hub-copy-c002d8ea (4)\\netlify\\functions"
+functionsDirectory = "C:\\Projects\\mabandla\\netlify\\functions"
 functionsDirectoryOrigin = "config-v1"
+headersOrigin = "config"
 redirectsOrigin = "config"
 plugins = []
-headers = []
 
 [build]
-publish = "C:\\Users\\Phumeh\\Downloads\\math-mastery-hub-copy-c002d8ea (4)\\dist"
+publish = "C:\\Projects\\mabandla\\dist"
 publishOrigin = "config"
 commandOrigin = "config"
-base = "C:\\Users\\Phumeh\\Downloads\\math-mastery-hub-copy-c002d8ea (4)"
-command = "npm run build"
-functions = "C:\\Users\\Phumeh\\Downloads\\math-mastery-hub-copy-c002d8ea (4)\\netlify\\functions"
+command = "npm install && cd netlify/functions && npm install && cd ../.. && npm run build"
+functions = "C:\\Projects\\mabandla\\netlify\\functions"
 
 [build.environment]
+SECRETS_SCAN_ENABLED = "true"
+SECRETS_SCAN_OMIT_KEYS = "APP_ORIGIN,ADMIN_EMAIL,VITE_API_BASE_URL,SMTP_HOST"
 NODE_VERSION = "20"
 VITE_API_BASE_URL = "/api"
 
 [build.processing]
-skip_processing = false
 
 [build.processing.css]
 
@@ -32,19 +32,56 @@ skip_processing = false
 [dev]
 command = "npm run dev"
 port = 8888.0
-targetPort = 5173.0
+targetPort = 5000.0
 publish = "dist"
 autoLaunch = false
 
 [functions]
 
-[functions."*"]
-included_files = ["netlify/functions/**"]
+[functions.api]
+timeout = 26.0
+external_node_modules = ["bcryptjs", "nodemailer"]
 node_bundler = "esbuild"
+
+[functions."*"]
+included_files = ["netlify/functions/node_modules/**"]
+node_bundler = "esbuild"
+
+[[headers]]
+for = "/*"
+
+[headers.values]
+Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://fonts.googleapis.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://images.unsplash.com https://*.supabase.co; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co https://*.netlify.app https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; form-action 'self' https://www.payfast.co.za/eng/process https://sandbox.payfast.co.za/eng/process;"
+Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+X-Content-Type-Options = "nosniff"
+X-Frame-Options = "DENY"
+X-XSS-Protection = "1; mode=block"
+Referrer-Policy = "strict-origin-when-cross-origin"
+Permissions-Policy = "camera=(), microphone=(), geolocation=(self)"
+Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+for = "/assets/*"
+
+[headers.values]
+Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+for = "/sw.js"
+
+[headers.values]
+Cache-Control = "no-cache, no-store, must-revalidate"
+Service-Worker-Allowed = "/"
+
+[[headers]]
+for = "/manifest.json"
+
+[headers.values]
+Cache-Control = "public, max-age=3600"
 
 [[redirects]]
 from = "/api/*"
-to = "/.netlify/functions/api/api/:splat"
+to = "/.netlify/functions/api/:splat"
 status = 200.0
 force = true
 

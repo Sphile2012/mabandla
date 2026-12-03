@@ -15,7 +15,7 @@ Grade 10-12 mathematics tutoring app. React + Vite + Tailwind, Express API (`ser
 
 1. Push the repo and connect it in Netlify. Build settings come from `netlify.toml`.
 2. Add the environment variables from `.env.example` in Site configuration -> Environment variables.
-   - `APP_ORIGIN` must be the canonical live site URL, e.g. `https://www.princemath.co.za` (used for CORS and PayFast return/notify/cancel URLs). Configure the apex domain with Netlify DNS/ALIAS or the Netlify-provided A records, then redirect it to the canonical `www` domain.
+   - `APP_ORIGIN` must be the canonical live site URL, e.g. `https://princemath.co.za` (used for CORS and PayFast return/notify/cancel URLs). This must match the primary domain configured in Netlify so PayFast can reach the webhook without a redirect.
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET` are required.
    - For live payments, configure `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, and `PAYFAST_PASSPHRASE`, and set `PAYFAST_SANDBOX=false`. Sandbox testing uses separate `PAYFAST_SANDBOX_MERCHANT_ID`, `PAYFAST_SANDBOX_MERCHANT_KEY`, and `PAYFAST_SANDBOX_PASSPHRASE` credentials with `PAYFAST_SANDBOX=true`; never use live credentials against the sandbox endpoint.
    - Configure SMTP variables with valid credentials and `APP_ORIGIN` so account-confirmation and password-reset links are sent to the correct site (for Gmail, use an App Password and ensure the mailbox allows SMTP access).

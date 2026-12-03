@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { createPageUrl } from '@/utils';
+import { consumePendingFeatureUrl, createPageUrl, getPendingFeatureUrl } from '@/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Building2, Shield, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
@@ -21,6 +21,7 @@ const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Ba
 
 export default function Register() {
   const navigate = useNavigate();
+  const isSigningUpForFeature = Boolean(getPendingFeatureUrl());
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -43,7 +44,12 @@ export default function Register() {
   const continueAfterSignIn = (user) => {
     setToken(user.token);
     toast.success('Welcome to Prince Math Academy!');
-    navigate(user.user?.grade ? createPageUrl('Home') : createPageUrl('CompleteProfile'));
+    if (user.user?.grade) {
+      const returnUrl = consumePendingFeatureUrl();
+      navigate(returnUrl || createPageUrl('Home'));
+    } else {
+      navigate(createPageUrl('CompleteProfile'));
+    }
   };
 
   const handleGoogleCredential = async (credential) => {
@@ -154,7 +160,9 @@ export default function Register() {
           <BrandLogo className="mx-auto mb-4 h-14 sm:h-16 w-auto max-w-full" />
           <h1 className="text-2xl font-extrabold text-[#0b2456] md:text-3xl">Create your account</h1>
           <p className="mt-1.5 text-sm text-slate-600 md:text-base">
-            Start your 3-day free trial — no credit card required
+            {isSigningUpForFeature
+              ? 'Sign up for the full experience and start your 3-day free trial — no credit card required.'
+              : 'Start your 3-day free trial — no credit card required'}
           </p>
         </div>
 
@@ -376,7 +384,7 @@ export default function Register() {
           <div className="mt-6 border-t border-slate-100 pt-5">
             <p className="mb-3 text-center text-xs font-semibold text-slate-500">What you get with your free trial:</p>
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
-              {['3 days full access', 'All grade lessons', 'Ask questions', 'No credit card'].map(b => (
+              {['3 days of Standard lessons', 'Your selected grade', 'Ask questions', 'No credit card'].map(b => (
                 <div key={b} className="flex items-center gap-1.5">
                   <div className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[#d99b12]" />
                   {b}

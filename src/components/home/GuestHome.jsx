@@ -1,8 +1,18 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import { createPageUrl } from '@/utils';
 import Crest3D from './Crest3D';
 
 export default function GuestHome() {
+  const navigate = useNavigate();
+  const [guestTourActive, setGuestTourActive] = useState(() => sessionStorage.getItem('guestTourActive') === 'true');
+
+  const continueAsGuest = () => {
+    sessionStorage.setItem('guestTourActive', 'true');
+    setGuestTourActive(true);
+    navigate(createPageUrl('Categories'));
+  };
+
   return (
     <main className="relative isolate flex min-h-[100svh] items-center overflow-hidden bg-[#f3f5fb] px-[max(1rem,env(safe-area-inset-left))] py-3 text-[#0f1d4a] dark:bg-[#0a1226] dark:text-[#f1f3fb]">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -36,7 +46,7 @@ export default function GuestHome() {
               to={createPageUrl('Register')}
               className="inline-flex min-h-12 min-w-40 items-center justify-center rounded-lg border-2 border-[#13245a] bg-[#13245a] px-6 py-3 text-sm font-bold tracking-wide text-[#ffffff] shadow-[0_8px_20px_rgba(15,29,74,0.16)] transition duration-200 hover:-translate-y-0.5 hover:bg-[#0b2456] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b98a1f] dark:border-[#e6b94a] dark:bg-[#e6b94a] dark:text-[#0a1226] dark:hover:bg-[#f0ca63]"
             >
-              Sign up
+              Start your 3-day free trial
             </Link>
             <Link
               to={createPageUrl('Login')}
@@ -46,12 +56,23 @@ export default function GuestHome() {
             </Link>
           </nav>
 
-          <Link
-            to={createPageUrl('ForgotPassword')}
-            className="mt-2 inline-flex rounded px-2 py-2 text-sm font-semibold text-[#47527a] underline decoration-[#b98a1f] decoration-2 underline-offset-4 transition hover:text-[#0f1d4a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b98a1f] dark:text-[#aeb7d6] dark:hover:text-white"
-          >
-            Forgot password?
-          </Link>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 lg:justify-start">
+            <Link
+              to={createPageUrl('ForgotPassword')}
+              className="inline-flex rounded px-2 py-2 text-sm font-semibold text-[#47527a] underline decoration-[#b98a1f] decoration-2 underline-offset-4 transition hover:text-[#0f1d4a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b98a1f] dark:text-[#aeb7d6] dark:hover:text-white"
+            >
+              Forgot password?
+            </Link>
+            {!guestTourActive && (
+              <button
+                type="button"
+                onClick={continueAsGuest}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#d3d9ea] px-4 py-2 text-sm font-bold text-[#0f1d4a] transition hover:border-[#b98a1f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b98a1f] dark:border-[#26305a] dark:text-[#f1f3fb] dark:hover:border-[#e6b94a]"
+              >
+                Continue as a guest
+              </button>
+            )}
+          </div>
         </section>
       </div>
     </main>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Users, Plus, Search, UserPlus, Calendar, Crown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ export default function StudyGroups() {
   const [formData, setFormData] = useState({ name: '', description: '', max_members: 10 });
   const queryClient = useQueryClient();
 
-  useState(() => {
+  useEffect(() => {
     prince.auth.me().then(setUser).catch(() => setUser(null));
   }, []);
 
@@ -46,8 +46,8 @@ export default function StudyGroups() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(['study-groups']);
-      queryClient.invalidateQueries(['study-group-members']);
+      queryClient.invalidateQueries({ queryKey: ['study-groups'] });
+      queryClient.invalidateQueries({ queryKey: ['study-group-members'] });
       toast.success('Study group created successfully!');
       setFormData({ name: '', description: '', max_members: 10 });
       setIsDialogOpen(false);
@@ -65,7 +65,7 @@ export default function StudyGroups() {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries(['study-group-members']);
+      queryClient.invalidateQueries({ queryKey: ['study-group-members'] });
       toast.success('Joined study group successfully!');
     },
     onError: (error) => {
@@ -99,16 +99,16 @@ export default function StudyGroups() {
   };
 
   const isMember = (groupId) => {
-    return members.some(m => m.group_id === groupId && m.user_email === user?.email);
+    return members.some(m => m.group_id === groupId && m.is_current_user);
   };
 
   const isCreator = (group) => {
-    return group.creator_email === user?.email;
+    return group.is_creator;
   };
 
   const filteredGroups = groups.filter(group =>
     group.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    group.description.toLowerCase().includes(searchQuery.toLowerCase())
+    (group.description || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (

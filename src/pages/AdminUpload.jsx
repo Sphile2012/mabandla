@@ -18,6 +18,7 @@ import {
   Megaphone,
   RotateCcw,
   Users,
+  CreditCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,6 +52,8 @@ function checkAccess(user) {
 
 export default function AdminUpload() {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -78,17 +81,37 @@ export default function AdminUpload() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
+    let active = true;
+    prince.auth.me()
+      .then((currentUser) => {
+        if (active) setUser(currentUser);
+      })
+      .catch((error) => {
+        if (active && error.status !== 401) setAuthError(error);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const { data: videos = [], isLoading } = useQuery({
     queryKey: ['admin-videos'],
     queryFn: () => prince.entities.Video.list('-created_date', 200),
+    enabled: !authLoading && !authError && user?.role === 'admin',
   });
 
   const { data: allUsers = [], isLoading: usersLoading, error: usersError } = useQuery({
     queryKey: ['users'],
     queryFn: () => prince.admin.listUsers(),
+    enabled: user?.role === 'admin',
+  });
+
+  const { data: payments = [], isLoading: paymentsLoading, error: paymentsError } = useQuery({
+    queryKey: ['admin-payments'],
+    queryFn: () => prince.admin.listPayments(),
     enabled: user?.role === 'admin',
   });
 
@@ -127,17 +150,26 @@ export default function AdminUpload() {
         tier: data.tier
       });
       const video = await prince.entities.Video.create(data);
-      prince.functions.invoke('sendNewVideoNotifications', {
-        video_id: video.id,
-        video_title: data.title,
-        grade: data.grade
-      }).catch(err => console.error('Notification error:', err));
-      return video;
+      try {
+        const notifications = await prince.functions.invoke('sendNewVideoNotifications', { video_id: video.id });
+        return { video, notifications };
+      } catch (notificationError) {
+        console.error('New lesson notifications could not be sent:', notificationError);
+        return { video, notificationError };
+      }
     },
-    onSuccess: () => {
+    onSuccess: ({ notifications, notificationError }) => {
       queryClient.invalidateQueries({ queryKey: ['admin-videos'] });
       queryClient.invalidateQueries({ queryKey: ['videos'] });
-      toast.success('Video uploaded! Notifications sent to students.');
+      if (notificationError) {
+        toast.success('Video uploaded.');
+        toast.error('The lesson was saved, but notifications could not be sent.');
+      } else if (notifications?.notifications_failed) {
+        toast.success(`Video uploaded. Notifications sent to ${notifications.notifications_sent} eligible learners.`);
+        toast.error(`${notifications.notifications_failed} eligible learner notifications could not be sent.`);
+      } else {
+        toast.success(`Video uploaded. Notifications sent to ${notifications?.notifications_sent || 0} eligible learners.`);
+      }
       resetForm();
     },
     onError: (error) => {
@@ -305,6 +337,24 @@ export default function AdminUpload() {
     setIsDialogOpen(true);
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white flex items-center justify-center px-4">
+        <p role="status" className="text-slate-500">Checking administrator access...</p>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white flex items-center justify-center px-4">
+        <p role="alert" className="text-center text-slate-600">
+          Could not verify administrator access. Please refresh and try again.
+        </p>
+      </div>
+    );
+  }
+
   if (!checkAccess(user)) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white flex items-center justify-center px-4">
@@ -329,18 +379,20 @@ export default function AdminUpload() {
               <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-violet-600 to-purple-600 rounded-xl flex items-center justify-center flex-shrink-0">
                 {activeTab === 'videos' ? (
                   <Video className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
+                ) : activeTab === 'payments' ? (
+                  <CreditCard className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                 ) : (
                   <Megaphone className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                 )}
               </div>
               <div>
                 <h1 className="text-lg sm:text-xl font-bold text-slate-800">
-                  {activeTab === 'videos' ? 'Video Management' : activeTab === 'announcements' ? 'Announcements' : 'User Roles'}
+                  {activeTab === 'videos' ? 'Video Management' : activeTab === 'announcements' ? 'Announcements' : activeTab === 'payments' ? 'Payments' : 'User Roles'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500">
                   {activeTab === 'videos'
                     ? `${videos.length} lessons uploaded`
-                    : activeTab === 'announcements' ? `${announcements.length} announcements` : `${allUsers.length} accounts`}
+                    : activeTab === 'announcements' ? `${announcements.length} announcements` : activeTab === 'payments' ? `${payments.length} transactions` : `${allUsers.length} accounts`}
                 </p>
               </div>
             </div>
@@ -371,6 +423,15 @@ export default function AdminUpload() {
               >
                 <Users className="w-4 h-4 mr-1.5" />
                 Users
+              </Button>
+              <Button
+                variant={activeTab === 'payments' ? 'default' : 'outline'}
+                onClick={() => setActiveTab('payments')}
+                className="text-sm"
+                size="sm"
+              >
+                <CreditCard className="w-4 h-4 mr-1.5" />
+                Payments
               </Button>
               {activeTab === 'videos' && (
                 <Button
@@ -429,53 +490,6 @@ export default function AdminUpload() {
                           <Video className="w-4 h-4 text-slate-400" />
                         </div>
                       )}
-
-                      {activeTab === 'users' && (
-                        <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
-                          <div className="border-b border-slate-100 px-4 py-4 sm:px-6">
-                            <h2 className="font-semibold text-slate-800">Account roles</h2>
-                            <p className="mt-1 text-sm text-slate-500">Review email confirmation and assign student, teacher, or administrator access.</p>
-                          </div>
-                          {usersError ? (
-                            <p role="alert" className="p-6 text-center text-sm text-red-700">{usersError.message || 'Could not load user accounts.'}</p>
-                          ) : usersLoading ? (
-                            <div className="p-8 text-center text-slate-400">Loading user accounts...</div>
-                          ) : allUsers.length === 0 ? (
-                            <div className="p-8 text-center text-slate-400">No user accounts found.</div>
-                          ) : (
-                            <div className="divide-y divide-slate-100">
-                              {allUsers.map((account) => (
-                                <div key={account.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
-                                  <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p>
-                                    <p className="truncate text-sm text-slate-500">{account.email}</p>
-                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                      {account.grade && <span>{account.grade}</span>}
-                                      <Badge variant={account.email_verified ? 'outline' : 'secondary'} className="text-xs">
-                                        {account.email_verified ? 'Email confirmed' : 'Email pending'}
-                                      </Badge>
-                                    </div>
-                                  </div>
-                                  <Select
-                                    value={account.role || 'student'}
-                                    onValueChange={(role) => updateUserRoleMutation.mutate({ id: account.id, role })}
-                                    disabled={updateUserRoleMutation.isPending || account.id === user?.id}
-                                  >
-                                    <SelectTrigger className="w-full sm:w-44" aria-label={`Role for ${account.email}`}>
-                                      <SelectValue placeholder="Choose a role" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="student">Student</SelectItem>
-                                      <SelectItem value="teacher">Teacher</SelectItem>
-                                      <SelectItem value="admin">Administrator</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </section>
-                      )}
                     </div>
 
                     {/* Info */}
@@ -517,6 +531,97 @@ export default function AdminUpload() {
               </div>
             )}
           </div>
+        )}
+
+        {/* User Roles */}
+        {activeTab === 'users' && (
+          <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+            <div className="border-b border-slate-100 px-4 py-4 sm:px-6">
+              <h2 className="font-semibold text-slate-800">Account roles</h2>
+              <p className="mt-1 text-sm text-slate-500">Review email confirmation and assign student, teacher, or administrator access.</p>
+            </div>
+            {usersError ? (
+              <p role="alert" className="p-6 text-center text-sm text-red-700">{usersError.message || 'Could not load user accounts.'}</p>
+            ) : usersLoading ? (
+              <div className="p-8 text-center text-slate-400">Loading user accounts...</div>
+            ) : allUsers.length === 0 ? (
+              <div className="p-8 text-center text-slate-400">No user accounts found.</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {allUsers.map((account) => (
+                  <div key={account.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p>
+                      <p className="truncate text-sm text-slate-500">{account.email}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        {account.grade && <span>{account.grade}</span>}
+                        <Badge variant={account.email_verified ? 'outline' : 'secondary'} className="text-xs">
+                          {account.email_verified ? 'Email confirmed' : 'Email pending'}
+                        </Badge>
+                      </div>
+                    </div>
+                    <Select
+                      value={account.role || 'student'}
+                      onValueChange={(role) => updateUserRoleMutation.mutate({ id: account.id, role })}
+                      disabled={updateUserRoleMutation.isPending || account.id === user?.id}
+                    >
+                      <SelectTrigger className="w-full sm:w-44" aria-label={`Role for ${account.email}`}>
+                        <SelectValue placeholder="Choose a role" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="student">Student</SelectItem>
+                        <SelectItem value="teacher">Teacher</SelectItem>
+                        <SelectItem value="admin">Administrator</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Payments */}
+        {activeTab === 'payments' && (
+          <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
+            <div className="border-b border-slate-100 px-4 py-4 sm:px-6">
+              <h2 className="font-semibold text-slate-800">PayFast transactions</h2>
+              <p className="mt-1 text-sm text-slate-500">Successful, pending, failed and cancelled ITN records.</p>
+            </div>
+            {paymentsError ? (
+              <p role="alert" className="p-6 text-center text-sm text-red-700">{paymentsError.message || 'Could not load payments.'}</p>
+            ) : paymentsLoading ? (
+              <div className="p-8 text-center text-slate-400">Loading transactions...</div>
+            ) : payments.length === 0 ? (
+              <div className="p-8 text-center text-slate-400">No payment transactions found.</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {payments.map((payment) => (
+                  <div key={payment.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-800">
+                        {payment.grade || 'Unknown grade'} · {payment.tier || 'Unknown plan'}
+                      </p>
+                      <p className="mt-1 truncate text-xs text-slate-500">PayFast: {payment.pf_payment_id}</p>
+                      {payment.m_payment_id && (
+                        <p className="mt-1 truncate text-xs text-slate-400">Reference: {payment.m_payment_id}</p>
+                      )}
+                    </div>
+                    <div className="text-left sm:text-right">
+                      <p className="text-sm font-bold text-slate-800">R{Number(payment.amount || 0).toFixed(2)}</p>
+                      <p className="text-xs text-slate-400">{format(new Date(payment.created_at), 'MMM d, yyyy HH:mm')}</p>
+                    </div>
+                    <Badge
+                      variant={payment.status === 'COMPLETE' ? 'outline' : 'secondary'}
+                      className={payment.status === 'COMPLETE' ? 'border-green-300 text-green-700' : ''}
+                    >
+                      {payment.status || 'PENDING'}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {/* Announcements List */}
@@ -756,20 +861,26 @@ export default function AdminUpload() {
 
               {/* Notes Upload */}
               <div className="sm:col-span-2">
-                <Label>Lesson Notes (PDF)</Label>
+                <Label>Lesson Notes or Worked Examples (PDF or photo)</Label>
                 <div className="mt-1.5 border-2 border-dashed border-slate-200 rounded-xl p-5 text-center hover:border-violet-300 transition-colors">
                   {formData.notes_url ? (
                     <div className="flex items-center justify-center gap-3">
-                      <span className="text-sm font-medium text-violet-700">Notes PDF uploaded (private, download-limited)</span>
+                      <span className="text-sm font-medium text-violet-700">Lesson file uploaded (private, access-controlled)</span>
                       <Button type="button" variant="ghost" size="sm" aria-label="Remove notes" onClick={() => setFormData(prev => ({ ...prev, notes_url: '' }))}>
                         <X className="w-4 h-4" />
                       </Button>
                     </div>
                   ) : (
                     <label className="cursor-pointer block">
-                      <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'notes')} disabled={uploading.notes} />
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                        className="hidden"
+                        onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'notes')}
+                        disabled={uploading.notes}
+                      />
                       <Upload className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-                      <p className="text-sm text-slate-600">{uploading.notes ? 'Uploading...' : 'Click to upload notes (PDF, max 20MB)'}</p>
+                      <p className="text-sm text-slate-600">{uploading.notes ? 'Uploading...' : 'Upload notes or worked-example photos (PDF, JPG, PNG, or WEBP; max 20MB)'}</p>
                     </label>
                   )}
                 </div>

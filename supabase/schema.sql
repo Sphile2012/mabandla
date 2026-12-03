@@ -501,6 +501,12 @@ alter table users add column if not exists otp_expires timestamptz;
 alter table users add column if not exists otp_attempts int default 0;
 alter table users add column if not exists otp_verified boolean default false;
 alter table users add column if not exists subscription_grade text;
+update users
+set subscription_grade = grade
+where subscription_tier = 'Trial'
+  and trial_end_date > now()
+  and subscription_grade is null
+  and grade in ('Grade 10', 'Grade 11', 'Grade 12');
 alter table users add column if not exists password_changed_at timestamptz;
 alter table users add column if not exists xp integer default 0;
 alter table users add column if not exists level integer default 1;

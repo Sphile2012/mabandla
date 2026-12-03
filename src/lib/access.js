@@ -37,9 +37,11 @@ export function canWatchVideo(user, video) {
   const now = new Date();
   const videoTier = video.tier || 'Standard';
 
-  // Active trial — Standard only
+  // Active trial — Standard lessons in the grade selected for the trial.
   if (user.trial_end_date && new Date(user.trial_end_date) > now) {
-    return videoTier === 'Standard';
+    const trialGrade = user.subscription_grade || user.grade;
+    const sameGrade = !video.grade || (trialGrade && video.grade === trialGrade);
+    return videoTier === 'Standard' && sameGrade;
   }
 
   // Paid subscription

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { createPageUrl } from '@/utils';
+import { consumePendingFeatureUrl, createPageUrl, getPendingFeatureUrl } from '@/utils';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
@@ -25,7 +25,7 @@ export default function Login() {
   const isSafeReturnUrl = requestedReturnUrl?.startsWith('/')
     && !requestedReturnUrl.startsWith('//')
     && !requestedReturnUrl.includes('\\');
-  const returnUrl = isSafeReturnUrl ? requestedReturnUrl : createPageUrl('Home');
+  const returnUrl = isSafeReturnUrl ? requestedReturnUrl : getPendingFeatureUrl() || createPageUrl('Home');
 
   useEffect(() => {
     let isMounted = true;
@@ -37,8 +37,14 @@ export default function Login() {
     }
 
     prince.auth.me()
-      .then(() => {
-        if (isMounted) navigate(returnUrl, { replace: true });
+      .then((currentUser) => {
+        if (!isMounted) return;
+        if (!currentUser?.grade) {
+          navigate(createPageUrl('CompleteProfile'), { replace: true });
+          return;
+        }
+        consumePendingFeatureUrl();
+        navigate(returnUrl, { replace: true });
       })
       .catch((authError) => {
         if (!isMounted) return;
@@ -171,6 +177,7 @@ export default function Login() {
       if (!data.user?.grade) {
         navigate(createPageUrl('CompleteProfile'), { replace: true });
       } else {
+        consumePendingFeatureUrl();
         navigate(returnUrl, { replace: true });
       }
     } catch (loginError) {

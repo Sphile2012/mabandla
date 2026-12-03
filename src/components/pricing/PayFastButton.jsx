@@ -13,7 +13,8 @@ export default function PayFastButton({ grade, tier, price, highlighted, color }
 
       const user = await prince.auth.me().catch(() => null);
       if (!user) {
-        prince.auth.redirectToLogin(window.location.href);
+        sessionStorage.setItem('pendingFeature', '/Pricing');
+        window.location.href = '/Register';
         return;
       }
 

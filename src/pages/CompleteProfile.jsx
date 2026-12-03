@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
 import { useNavigate } from 'react-router-dom';
-import { createPageUrl } from '@/utils';
+import { consumePendingFeatureUrl, createPageUrl } from '@/utils';
 import { motion } from 'framer-motion';
 import { CheckCircle, ArrowRight, Sparkles, Building2, Shield } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -24,7 +24,10 @@ export default function CompleteProfile() {
       const now = new Date();
       const hasActiveTrial = u?.trial_end_date && new Date(u.trial_end_date) > now;
       const hasActiveSub = u?.subscription_active && u?.subscription_end_date && new Date(u.subscription_end_date) > now;
-      if (hasActiveTrial || hasActiveSub) { navigate(createPageUrl('Home')); return; }
+      if (hasActiveTrial || hasActiveSub) {
+        navigate(consumePendingFeatureUrl() || createPageUrl('Home'));
+        return;
+      }
       const pending = sessionStorage.getItem('pendingRegistration');
       if (pending) {
         try {
@@ -50,7 +53,7 @@ export default function CompleteProfile() {
         ...(formData.account_type && { account_type: formData.account_type }),
       });
       toast.success('🎉 Welcome! Your 3-day free trial has started!');
-      navigate(createPageUrl('Home'));
+      navigate(consumePendingFeatureUrl() || createPageUrl('Home'));
     } catch (err) {
       toast.error('Failed to set up trial: ' + err.message);
       setLoading(false);
@@ -75,7 +78,7 @@ export default function CompleteProfile() {
           <h1 className="text-3xl md:text-4xl font-bold text-white mb-3 [font-family:'Sora',sans-serif]">
             Welcome, {user.full_name}! 👋
           </h1>
-          <p className="text-slate-300">Get <span className="text-amber-300 font-semibold">3 days free access</span> to all Grade 10–12 Mathematics lessons</p>
+          <p className="text-slate-300">Get <span className="text-amber-300 font-semibold">3 days of Standard lessons</span> for your selected grade</p>
         </motion.div>
       </div>
 
@@ -147,7 +150,7 @@ export default function CompleteProfile() {
                 <CheckCircle className="w-4 h-4 text-violet-400" /> Your 3-Day Free Trial Includes:
               </h3>
               <ul className="space-y-1.5">
-                {['Full access to all Standard lessons', 'Comment & ask questions on videos', 'Save your favourite lessons', 'No credit card required'].map(f => (
+                {['All Standard lessons for your selected grade', 'Comment & ask questions on videos', 'Save your favourite lessons', 'No credit card required'].map(f => (
                   <li key={f} className="flex items-center gap-2 text-xs text-slate-300">
                     <CheckCircle className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />{f}
                   </li>

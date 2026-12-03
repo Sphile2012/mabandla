@@ -109,10 +109,15 @@ export default function DailyChallenge() {
             <div className="mt-5 rounded-2xl             border border-violet-100 bg-white p-4">
               <p className="flex items-center gap-2 text-sm font-medium text-slate-700">
                             <LockKeyhole className="h-4 w-4 text-violet-600" />
-                Sign in to submit your answer and save your XP.
+                Create an account to submit your answer and save your XP.
               </p>
                           <Button asChild className="mt-4 w-full rounded-xl bg-gradient-to-r from-violet-600 to-violet-500 text-white transition-all hover:scale-[1.02]">
-                <Link to={createPageUrl('Login')}>Sign in to answer</Link>
+                <Link
+                  to={createPageUrl('Register')}
+                  onClick={() => sessionStorage.setItem('pendingFeature', '/DailyChallenge')}
+                >
+                  Start your 3-day free trial
+                </Link>
               </Button>
             </div>
           ) : completed ? (

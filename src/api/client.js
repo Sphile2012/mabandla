@@ -85,6 +85,7 @@ const auth = {
   startTrial: (data) => request('POST', '/auth/start-trial', data),
   logout: (redirectUrl) => {
     setToken(null);
+    sessionStorage.removeItem('guestTourActive');
     if (redirectUrl) window.location.href = redirectUrl;
   },
   redirectToLogin: (returnUrl) => {
@@ -104,6 +105,7 @@ const functions = {
 
 const admin = {
   listUsers: () => request('GET', '/admin/users'),
+  listPayments: () => request('GET', '/admin/payments'),
   updateUserRole: (id, role) => request('PATCH', `/admin/users/${encodeURIComponent(id)}/role`, { role }),
 };
 

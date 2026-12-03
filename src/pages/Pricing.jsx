@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Star, GraduationCap } from 'lucide-react';
+import { toast } from 'sonner';
 import PayFastButton from '../components/pricing/PayFastButton';
 
 const plans = [
@@ -107,6 +108,16 @@ const plans = [
 ];
 
 export default function Pricing() {
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get('payment');
+    if (status === 'cancelled') {
+      toast.info('Payment cancelled. No subscription was activated.');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('payment');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#080d1a]">
       {/* Header */}

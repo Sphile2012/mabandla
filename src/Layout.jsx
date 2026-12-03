@@ -57,13 +57,21 @@ export default function Layout({ children, currentPageName }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [guestTourActive, setGuestTourActive] = useState(false);
 
   useEffect(() => {
+    setGuestTourActive(sessionStorage.getItem('guestTourActive') === 'true');
     if (currentPageName === 'Login') return;
 
     setMounted(true);
     prince.auth.me().then(setUser).catch(() => setUser(null));
   }, [currentPageName]);
+
+  useEffect(() => {
+    if (!user) return;
+    sessionStorage.removeItem('guestTourActive');
+    setGuestTourActive(false);
+  }, [user]);
 
   const isAdmin = user?.role === 'admin';
   const isTeacher = user?.role === 'teacher';
@@ -80,10 +88,22 @@ export default function Layout({ children, currentPageName }) {
   if (currentPageName === 'Login') return children;
 
   // Signed-out Home is the full-screen cover: no navigation until the learner is inside the app.
-  const isCover = currentPageName === 'Home' && !user;
+  const authPages = ['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword', 'ConfirmAccount'];
+  const isCover = currentPageName === 'Home' && !user && !guestTourActive;
+  const showPrimaryNavigation = Boolean(user) || (guestTourActive && !authPages.includes(currentPageName));
+  const showGuestPreviewBanner = !user && !isCover && !authPages.includes(currentPageName)
+    && ['About', 'Categories', 'DailyChallenge', 'Pricing', 'UserGuide'].includes(currentPageName);
 
   return (
     <div className="app-shell min-h-screen bg-background text-foreground transition-colors">
+      {showGuestPreviewBanner && (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-violet-950 px-4 py-2 text-center text-sm text-white">
+          <span>Guest preview</span>
+          <Link to={createPageUrl('Home')} className="underline underline-offset-2">Back to tour</Link>
+          <Link to={createPageUrl('Register')} className="font-semibold text-amber-300 underline underline-offset-2">Start your 3-day free trial</Link>
+        </div>
+      )}
+
       {/* Trial expired banner */}
       {trialExpired && (
         <div className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-center py-2.5 px-4 text-sm font-medium">
@@ -92,7 +112,7 @@ export default function Layout({ children, currentPageName }) {
       )}
 
       {/* Navigation */}
-      <nav className={`glass sticky top-0 z-50 ${isCover ? 'hidden' : ''}`}>
+      <nav className={`glass sticky top-0 z-50 ${!showPrimaryNavigation || isCover ? 'hidden' : ''}`}>
         <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14 sm:h-16">
             {/* Logo */}
@@ -124,7 +144,7 @@ export default function Layout({ children, currentPageName }) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="app-user-menu max-h-[70vh] w-64 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-1 shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
                   {navItems.map((item) => {
-                    if (item.requiresAuth && !user) return null;
+                    if (item.requiresAuth && !user && !guestTourActive) return null;
                     return (
                       <DropdownMenuItem key={item.name} asChild>
                         <Link to={createPageUrl(item.page)} className="cursor-pointer rounded-xl text-slate-300 hover:text-white">
@@ -177,7 +197,7 @@ export default function Layout({ children, currentPageName }) {
                     <div className="mb-1 rounded-xl bg-gradient-to-br from-violet-500/20 to-blue-600/20 px-3 py-3">
                       <p className="font-semibold text-white text-sm">{user.full_name}</p>
                       <p className="text-xs text-slate-400 mt-0.5">{user.email}</p>
-                      {(isAdmin || isTeacher) && (
+                      {isAdmin && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-cyan-400/15 px-2 py-0.5 text-xs font-medium text-cyan-400">
                           <Shield className="w-3 h-3" /> {isAdmin ? 'Admin' : 'Teacher'}
                         </span>
@@ -220,7 +240,7 @@ export default function Layout({ children, currentPageName }) {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <div className="hidden items-center gap-2">
+                <div className={`${guestTourActive ? 'hidden lg:flex' : 'hidden'} items-center gap-2`}>
                   <Link to={createPageUrl('Register')}>
                     <Button className="btn-primary text-sm px-4 h-9 rounded-xl border-0">Start Free Trial</Button>
                   </Link>
@@ -249,7 +269,7 @@ export default function Layout({ children, currentPageName }) {
             <motion.div id="primary-mobile-navigation" className="app-mobile-menu border-t border-white/10 bg-[#080d1a]/[0.98]" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }}>
               <div className="px-4 py-4 space-y-1">
                 {navItems.map((item) => {
-                  if (item.requiresAuth && !user) return null;
+                  if (item.requiresAuth && !user && !guestTourActive) return null;
                   const isActive = currentPageName === item.page;
                   return (
                     <Link key={item.name} to={createPageUrl(item.page)} onClick={() => setMobileMenuOpen(false)}>
@@ -288,10 +308,10 @@ export default function Layout({ children, currentPageName }) {
       </nav>
 
       {/* Main */}
-      <main className={`${isCover ? 'min-h-screen' : 'min-h-[calc(100vh-4rem)]'} ${isCover || ['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword', 'ConfirmAccount'].includes(currentPageName) ? '' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>{children}</main>
+      <main className={`${isCover ? 'min-h-screen' : 'min-h-[calc(100vh-4rem)]'} ${!showPrimaryNavigation || isCover || authPages.includes(currentPageName) ? '' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>{children}</main>
 
       {/* Footer */}
-      <footer className={`app-footer hidden border-t border-white/[0.06] bg-white/[0.02] pb-20 ${isCover ? '' : 'md:block'}`}>
+      <footer className={`app-footer hidden border-t border-white/[0.06] bg-white/[0.02] pb-20 ${user && !isCover ? 'md:block' : ''}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-3">
@@ -309,7 +329,7 @@ export default function Layout({ children, currentPageName }) {
         </div>
       </footer>
 
-      {!isCover && !['Register', 'ForgotPassword', 'ResetPassword', 'OTPVerify', 'CompleteProfile', 'ChangePassword', 'ConfirmAccount'].includes(currentPageName) && (
+      {showPrimaryNavigation && !isCover && !authPages.includes(currentPageName) && (
         <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-50 border-t border-violet-100 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(116,64,234,0.10)] backdrop-blur-xl dark:border-white/10 dark:bg-[#0d0a1f]/95">
           <div className="mx-auto grid h-16 max-w-lg grid-cols-5 px-2">
             {bottomNavItems.map((item) => {

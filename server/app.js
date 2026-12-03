@@ -34,6 +34,9 @@ import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { createDailyChallenge, isCorrectDailyAnswer } from './dailyChallenge.js';
 import { createMonthlySubscriptionFields, generatePayfastSignature, pfEncode } from './payfast.js';
+import { redactStudyGroupRecord } from './entityPrivacy.js';
+import { getUploadValidationError } from './uploadRules.js';
+import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 const requiredConfigErrors = [];
@@ -134,7 +137,7 @@ app.use('/api/functions/trackVideoView', limiter(60_000, 30, 'Too many video vie
 
 app.get('/api/health', async (_req, res) => {
   const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
-  const paymentConfiguration = merchantId && merchantKey && passphrase
+  const paymentConfiguration = merchantId && merchantKey && passphrase && getAppOrigin()
     ? 'configured'
     : 'not_configured';
   const emailConfiguration = process.env.SMTP_USER && process.env.SMTP_PASS
@@ -267,7 +270,7 @@ const ASSIGNABLE_ROLES = new Set(['student', 'teacher', 'admin']);
 
 app.get('/api/admin/users', requireAdmin, async (_req, res) => {
   const { data, error } = await supabase.from('users')
-    .select('id,email,full_name,grade,role,subscription_active,xp,level,current_streak,longest_streak,created_at,created_date')
+    .select('id,email,full_name,grade,role,email_verified,subscription_active,xp,level,current_streak,longest_streak,created_at,created_date')
     .order('created_at', { ascending: false })
     .limit(1000);
   if (error) {
@@ -278,6 +281,18 @@ app.get('/api/admin/users', requireAdmin, async (_req, res) => {
     ...account,
     email_verified: account.email_verified !== false,
   })));
+});
+
+app.get('/api/admin/payments', requireAdmin, async (_req, res) => {
+  const { data, error } = await supabase.from('payments')
+    .select('id,pf_payment_id,m_payment_id,user_id,grade,tier,amount,status,applied_at,created_at')
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) {
+    console.error('Admin payment list could not be loaded:', error.message);
+    return res.status(503).json({ error: 'Could not load payment transactions.' });
+  }
+  res.json(data || []);
 });
 
 app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
@@ -311,7 +326,7 @@ app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
 
   const { data, error } = await supabase.from('users').update({ role })
     .eq('id', target.id)
-    .select('id,email,full_name,grade,role,created_at,created_date')
+    .select('id,email,full_name,grade,role,email_verified,created_at,created_date')
     .single();
   if (error) {
     console.error('Admin role update failed:', error.message);
@@ -366,6 +381,10 @@ const HIDDEN_COLUMNS = new Set([
 ]);
 function columnAllowed(entity, column, user) {
   if (typeof column !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(column)) return false;
+  if (user?.role !== 'admin' && (
+    (entity === 'StudyGroup' && column === 'creator_email')
+    || (entity === 'StudyGroupMember' && column === 'user_email')
+  )) return false;
   if (user?.role === 'admin') return !HIDDEN_COLUMNS.has(column) || column === 'notes_url';
   if (HIDDEN_COLUMNS.has(column) || (entity === 'Video' && column === 'video_url')) return false;
   return entity !== 'User' || PUBLIC_USER_FIELDS.split(',').includes(column);
@@ -406,6 +425,7 @@ app.post('/api/auth/start-trial', requireAuth, async (req, res) => {
   trialEndDate.setDate(trialEndDate.getDate() + 3);
   const updates = {
     grade,
+    subscription_grade: grade,
     phone_number: phone_number || null,
     subscription_tier: 'Trial',
     trial_end_date: trialEndDate.toISOString(),
@@ -494,7 +514,10 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 function getAppOrigin() {
-  const origin = process.env.APP_ORIGIN || process.env.DEPLOY_PRIME_URL || process.env.URL || process.env.DEPLOY_URL;
+  const origin = process.env.APP_ORIGIN
+    || (process.env.CONTEXT === 'production'
+      ? ''
+      : process.env.DEPLOY_PRIME_URL || process.env.URL || process.env.DEPLOY_URL);
   if (!origin) return '';
   try {
     const url = new URL(origin);
@@ -853,26 +876,6 @@ app.post('/api/auth/reset-password', async (req, res) => {
 });
 
 // ─── Access control ──────────────────────────────────────────────────────────
-function userHasVideoAccess(user, video) {
-  if (!user || !video) return false;
-  if (user.role === 'admin' || user.role === 'teacher') return true;
-  const now = new Date();
-  if (user.trial_end_date && new Date(user.trial_end_date) > now) {
-    return !video.tier || video.tier === 'Standard';
-  }
-  if (user.subscription_active && user.subscription_tier && user.subscription_tier !== 'Trial') {
-    const notExpired = !user.subscription_end_date || new Date(user.subscription_end_date) > now;
-    // The purchased grade is fixed at payment time; never fall back to the editable profile grade.
-    const paidGrade = user.subscription_grade;
-    const sameGrade = !video.grade || (paidGrade && video.grade === paidGrade);
-    if (notExpired && sameGrade) {
-      if (user.subscription_tier === 'Premium') return true;
-      if (user.subscription_tier === 'Standard' && (video.tier === 'Standard' || !video.tier)) return true;
-    }
-  }
-  return false;
-}
-
 // Hide protected URLs from anyone who has not unlocked the lesson; private files get short-lived signed links
 async function signPrivate(url, ttl = 4 * 60 * 60) {
   if (typeof url !== 'string' || !url.startsWith('private:')) return url;
@@ -984,7 +987,10 @@ app.get('/api/entities/:entity', authenticatePrivateEntityRead, async (req, res)
   }
 
   // Normalise: expose created_at as created_date for frontend compatibility
-  const rows = await Promise.all(result.map(async (r) => normalise(entity === 'Video' ? await redactVideo(r, req.user) : r)));
+  const rows = await Promise.all(result.map(async (r) => {
+    const safeRow = redactStudyGroupRecord(entity, r, req.user);
+    return normalise(entity === 'Video' ? await redactVideo(safeRow, req.user) : safeRow);
+  }));
   res.json(rows);
 });
 
@@ -1009,7 +1015,8 @@ app.get('/api/entities/:entity/:id', authenticatePrivateEntityRead, async (req, 
   if (req.user && req.user.role !== 'admin' && ['Favorite', 'XPEvent', 'Notification', 'Message', 'VideoProgress', 'Feedback'].includes(entity) && !ownsRecord(data, req.user)) {
     return res.status(404).json({ error: 'Not found' });
   }
-  res.json(normalise(entity === 'Video' ? await redactVideo(data, req.user) : data));
+  const safeData = redactStudyGroupRecord(entity, data, req.user);
+  res.json(normalise(entity === 'Video' ? await redactVideo(safeData, req.user) : safeData));
 });
 
 // POST /api/entities/:entity
@@ -1042,6 +1049,25 @@ app.post('/api/entities/:entity', requireAuth, async (req, res) => {
     payload.user_email = req.user.email;
   }
   if (entity === 'Comment') {
+    const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+    if (!payload.video_id || content.length < 1 || content.length > 2000) {
+      return res.status(400).json({ error: 'Enter a comment of up to 2000 characters.' });
+    }
+    payload.content = content;
+    const { data: video } = await supabase.from(TABLE('Video'))
+      .select('id')
+      .eq('id', payload.video_id)
+      .maybeSingle();
+    if (!video) return res.status(404).json({ error: 'Lesson not found.' });
+    if (payload.reply_to) {
+      const { data: parent } = await supabase.from(TABLE(entity))
+        .select('id,video_id')
+        .eq('id', payload.reply_to)
+        .maybeSingle();
+      if (!parent || parent.video_id !== payload.video_id) {
+        return res.status(400).json({ error: 'Invalid reply target.' });
+      }
+    }
     payload.author_email = req.user.email;
     payload.author_name = req.user.full_name;
   }
@@ -1125,6 +1151,15 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
   const updates = { ...req.body };
   if (entity === 'Video' && updates.video_url) updates.video_url = unsignPrivate(updates.video_url);
   for (const field of ['id', 'created_at', 'created_date', 'updated_at', 'has_notes']) delete updates[field];
+  if (entity === 'Comment') {
+    if (updates.content !== undefined) {
+      const content = typeof updates.content === 'string' ? updates.content.trim() : '';
+      if (!content || content.length > 2000) {
+        return res.status(400).json({ error: 'Enter a comment of up to 2000 characters.' });
+      }
+      updates.content = content;
+    }
+  }
   if (['Announcement', 'Badge', 'UserBadge'].includes(entity) && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Administrator access required.' });
   }
@@ -1303,14 +1338,14 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
   }
 
   const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
+  const appOrigin = getAppOrigin();
   // PayFast requires a passphrase for recurring subscriptions.
-  if (!merchantId || !merchantKey || !passphrase) return res.status(503).json({ error: 'Payments are not configured yet.' });
+  if (!merchantId || !merchantKey || !passphrase || !appOrigin) {
+    return res.status(503).json({
+      error: 'Payments are not configured yet. Set the PayFast credentials and canonical APP_ORIGIN in the backend environment.',
+    });
+  }
   const paymentUrl = `${payfastHost()}/eng/process`;
-  const appOrigin = (
-    process.env.APP_ORIGIN
-    || process.env.DEPLOY_PRIME_URL
-    || 'https://www.princemath.co.za'
-  ).replace(/\/$/, '');
 
   const user = req.user;
   const nameParts = (user.full_name || 'Student User').trim().split(' ');
@@ -1325,7 +1360,7 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
     merchant_id: merchantId,
     merchant_key: merchantKey,
     return_url: `${appOrigin}/PaymentSuccess`,
-    cancel_url: `${appOrigin}/Pricing`,
+    cancel_url: `${appOrigin}/Pricing?payment=cancelled`,
     notify_url: `${appOrigin}/api/payfast-webhook`,
     name_first: nameFirst,
     name_last: nameLast,
@@ -1333,6 +1368,7 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
     m_payment_id: `${user.id}_${Date.now()}`,
     amount: amountNum.toFixed(2),
     item_name: `${grade} ${tier} Subscription`,
+    item_description: `Monthly subscription for ${grade} Mathematics - ${tier} Plan`,
     custom_str1: String(user.id),
     custom_str2: grade,
     custom_str3: tier,
@@ -1444,27 +1480,51 @@ app.post('/api/functions/updateUserRole', requireAdmin, async (req, res) => {
 
 // POST /api/functions/sendNewVideoNotifications
 app.post('/api/functions/sendNewVideoNotifications', requireAdmin, async (req, res) => {
-  const { video_id, video_title, grade } = req.body;
-  if (!video_id || !video_title || !grade) {
-    return res.status(400).json({ error: 'video_id, video_title and grade are required' });
-  }
+  const { video_id } = req.body;
+  if (!video_id) return res.status(400).json({ error: 'video_id is required' });
 
-  const { data: allUsers } = await supabase.from('users').select('id, email');
-  const targets = (allUsers || []).filter(u => u.email && u.email !== req.user.email);
+  const { data: video, error: videoError } = await supabase.from('videos')
+    .select('id,title,grade,tier')
+    .eq('id', video_id)
+    .maybeSingle();
+  if (videoError) {
+    console.error('New video notification lookup failed:', videoError.message);
+    return res.status(503).json({ error: 'Could not load the uploaded lesson for notifications.' });
+  }
+  if (!video) return res.status(404).json({ error: 'Uploaded lesson not found.' });
+
+  const { data: allUsers, error: usersError } = await supabase.from('users')
+    .select('email,role,email_verified,grade,subscription_grade,trial_end_date,subscription_active,subscription_tier,subscription_end_date');
+  if (usersError) {
+    console.error('New video notification recipients could not be loaded:', usersError.message);
+    return res.status(503).json({ error: 'Could not load eligible lesson recipients.' });
+  }
+  const targets = (allUsers || []).filter((user) => (
+    user.role === 'student'
+    && user.email
+    && user.email !== req.user.email
+    && user.email_verified !== false
+    && userHasVideoAccess(user, video)
+  ));
 
   let count = 0;
+  let failed = 0;
   for (const u of targets) {
     const { error } = await supabase.from('notifications').insert({
       id: uuidv4(),
       user_email: u.email,
-      video_id,
-      message: `📚 New ${grade} lesson: "${video_title}"`,
+      video_id: video.id,
+      message: `📚 New ${video.grade} lesson: "${video.title}"`,
       is_read: false,
     });
     if (!error) count++;
+    else {
+      failed++;
+      console.error('New video notification could not be created:', error.message);
+    }
   }
 
-  res.json({ success: true, notifications_sent: count });
+  res.json({ success: failed === 0, notifications_sent: count, notifications_failed: failed });
 });
 
 // POST /api/functions/validateVideoUpload
@@ -1627,11 +1687,6 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024, files: 1 } });
 const PUBLIC_BUCKET = 'prince-math';
 const PRIVATE_BUCKET = 'prince-math-private';
-const UPLOAD_RULES = {
-  video: { mimes: ['video/mp4', 'video/webm', 'video/quicktime'], exts: ['mp4', 'webm', 'mov'], max: 500 * 1024 * 1024 },
-  image: { mimes: ['image/jpeg', 'image/png', 'image/webp'], exts: ['jpg', 'jpeg', 'png', 'webp'], max: 5 * 1024 * 1024 },
-  notes: { mimes: ['application/pdf'], exts: ['pdf'], max: 20 * 1024 * 1024 },
-};
 
 let bucketReady = null;
 function ensurePrivateBucket() {
@@ -1649,15 +1704,10 @@ app.post('/api/upload', requireAdmin, limiter(60_000, 30, 'Too many uploads. Ple
   if (!req.file) return res.status(400).json({ error: 'No file provided' });
 
   const kind = req.query.kind === 'notes' ? 'notes' : req.file.mimetype.startsWith('image/') ? 'image' : 'video';
-  const rules = UPLOAD_RULES[kind];
-  const ext = (req.file.originalname.split('.').pop() || '').toLowerCase();
-  if (!rules.mimes.includes(req.file.mimetype) || !rules.exts.includes(ext)) {
-    return res.status(415).json({ error: `Unsupported file type. Allowed: ${rules.exts.join(', ')}` });
-  }
-  if (req.file.size > rules.max) {
-    return res.status(413).json({ error: `File too large (max ${Math.round(rules.max / 1024 / 1024)}MB).` });
-  }
+  const validationError = getUploadValidationError(kind, req.file.mimetype, req.file.originalname, req.file.size);
+  if (validationError) return res.status(validationError.status).json({ error: validationError.message });
 
+  const ext = req.file.originalname.split('.').pop().toLowerCase();
   const fileName = `${kind}/${uuidv4()}.${ext}`;
   try {
     const isPrivate = kind !== 'image';
@@ -1699,8 +1749,14 @@ app.post('/api/functions/downloadNotes', requireAuth, async (req, res) => {
   let remaining = null;
   let url = video.notes_url;
   if (url.startsWith('private:')) {
+    const notesPath = url.slice('private:'.length);
+    const requestedExtension = notesPath.split('.').pop()?.toLowerCase();
+    const extension = ['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(requestedExtension)
+      ? requestedExtension
+      : 'pdf';
+    const downloadName = (video.title || 'notes').replace(/[^\w -]/g, '') || 'notes';
     const { data, error } = await supabase.storage.from(PRIVATE_BUCKET)
-      .createSignedUrl(url.slice('private:'.length), 60, { download: `${(video.title || 'notes').replace(/[^\w -]/g, '')}.pdf` });
+      .createSignedUrl(notesPath, 60, { download: `${downloadName}.${extension}` });
     if (error) return res.status(500).json({ error: 'Could not prepare the download.' });
     url = data.signedUrl;
   }
