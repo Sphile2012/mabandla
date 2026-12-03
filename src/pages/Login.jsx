@@ -7,7 +7,6 @@ import BrandLogo from '@/components/BrandLogo';
 import { toast } from 'sonner';
 import { setToken, getToken } from '@/api/client';
 import { useAuth } from '@/lib/AuthContext';
-import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -58,37 +57,6 @@ export default function Login() {
   }, [authError, authenticatedUser, isAuthenticated, isLoadingAuth, navigate, returnUrl]);
 
   const set = (field) => (e) => setFormData((previous) => ({ ...previous, [field]: e.target.value }));
-
-  const handleGoogleCredential = async (credential) => {
-    setError('');
-    setLoading(true);
-    try {
-      const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
-      const response = await fetch(`${baseUrl}/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential }),
-      });
-      const data = await response.json();
-      if (data.confirmationRequired || data.code === 'CONFIRMATION_DELIVERY_FAILED') {
-        setConfirmationEmail(data.email || '');
-        setConfirmationMessage(data.message || data.error);
-        return;
-      }
-      if (!response.ok) throw new Error(data.error || 'Google sign-in failed.');
-      if (!data.token) throw new Error('The server response did not include a login token.');
-
-      setToken(data.token);
-      setAuthenticatedUser(data.user);
-      toast.success('Welcome back!');
-      navigate(data.user?.grade ? returnUrl : createPageUrl('CompleteProfile'), { replace: true });
-    } catch (googleError) {
-      console.error('Google sign-in error:', googleError);
-      setError(googleError.message || 'Google sign-in failed. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleResendConfirmation = async () => {
     setResendingConfirmation(true);
@@ -299,13 +267,6 @@ export default function Login() {
                 ) : 'Sign in'}
               </button>
             </form>
-
-            <div className="my-6 flex items-center gap-3 text-xs font-medium text-slate-400">
-              <span className="h-px flex-1 bg-slate-200" />
-              OR
-              <span className="h-px flex-1 bg-slate-200" />
-            </div>
-            <GoogleSignInButton onCredential={handleGoogleCredential} disabled={loading} />
 
             <p className="mt-8 text-center text-sm text-slate-500">
               Don&apos;t have an account?{' '}

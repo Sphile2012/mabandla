@@ -137,7 +137,6 @@ app.use(['/api/auth/forgot-password', '/api/auth/verify-otp', '/api/auth/reset-p
 app.use(['/api/auth/reset-with-current-password', '/api/auth/reset-with-security-questions',
   '/api/auth/reset-password-link', '/api/auth/change-password'],
   limiter(15 * 60_000, 10, 'Too many password attempts. Try again in 15 minutes.'));
-app.use('/api/auth/google', limiter(15 * 60_000, 10, 'Too many Google sign-in attempts. Try again later.'));
 app.use('/api/functions/downloadNotes', limiter(60_000, 10, 'Too many download requests. Please wait.'));
 app.use('/api/functions/trackVideoView', limiter(60_000, 30, 'Too many video view requests. Please wait.'));
 app.use('/api/functions/chatAssistant', limiter(60_000, 12, 'Too many assistant requests. Please wait.'));
@@ -151,7 +150,6 @@ app.get('/api/health', async (_req, res) => {
     && getAppOrigin()
     ? 'configured'
     : 'not_configured';
-  const googleConfiguration = process.env.GOOGLE_CLIENT_ID ? 'configured' : 'not_configured';
   const assistantConfiguration = process.env.AI_API_KEY ? 'configured' : 'not_configured';
 
   if (requiredConfigErrors.length) {
@@ -160,7 +158,6 @@ app.get('/api/health', async (_req, res) => {
       database: 'not_configured',
       payments: paymentConfiguration,
       email: emailConfiguration,
-      google: googleConfiguration,
       assistant: assistantConfiguration,
       errors: requiredConfigErrors,
     });
@@ -177,7 +174,6 @@ app.get('/api/health', async (_req, res) => {
         database: 'unavailable',
         payments: paymentConfiguration,
         email: emailConfiguration,
-        google: googleConfiguration,
         assistant: assistantConfiguration,
         errors: ['The database connection could not be verified.'],
       });
@@ -191,7 +187,6 @@ app.get('/api/health', async (_req, res) => {
       database: 'connected',
       payments: paymentConfiguration,
       email: emailConfiguration,
-      google: googleConfiguration,
       assistant: assistantConfiguration,
       password_recovery: recoverySchemaError ? 'schema_not_ready' : 'configured',
     });
@@ -202,7 +197,6 @@ app.get('/api/health', async (_req, res) => {
       database: 'unavailable',
       payments: paymentConfiguration,
       email: emailConfiguration,
-      google: googleConfiguration,
       assistant: assistantConfiguration,
       errors: ['The database connection could not be verified.'],
     });
@@ -687,125 +681,6 @@ app.post('/api/auth/resend-confirmation', async (req, res) => {
     return res.status(503).json({ error: 'The confirmation email could not be sent. Please try again later.' });
   }
   res.json({ message: 'If this account needs confirmation, a new link will be sent.' });
-});
-
-// POST /api/auth/google
-app.post('/api/auth/google', async (req, res) => {
-  const { credential } = req.body;
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    return res.status(503).json({ error: 'Google sign-in is not configured on this server.' });
-  }
-  if (typeof credential !== 'string' || !credential) {
-    return res.status(400).json({ error: 'Google sign-in could not be verified.' });
-  }
-
-  let claims;
-  try {
-    const googleResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, {
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!googleResponse.ok) return res.status(401).json({ error: 'Google sign-in could not be verified.' });
-    claims = await googleResponse.json();
-  } catch (googleError) {
-    console.error('Google credential verification failed:', googleError.message);
-    return res.status(503).json({ error: 'Google sign-in is temporarily unavailable. Please try again.' });
-  }
-
-  const issuedAt = Number(claims.iat);
-  const expiresAt = Number(claims.exp);
-  const email = normaliseEmail(claims.email);
-  const validIssuer = ['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss);
-  if (
-    claims.aud !== process.env.GOOGLE_CLIENT_ID
-    || !validIssuer
-    || !claims.sub
-    || !email
-    || !(claims.email_verified === 'true' || claims.email_verified === true)
-    || !Number.isFinite(expiresAt)
-    || expiresAt <= Date.now() / 1000
-    || !Number.isFinite(issuedAt)
-    || issuedAt > Date.now() / 1000 + 60
-  ) {
-    return res.status(401).json({ error: 'Google sign-in could not be verified.' });
-  }
-
-  let { data: user, error: userError } = await supabase.from('users')
-    .select('*').eq('email', email).maybeSingle();
-  if (userError) {
-    console.error('Google account lookup failed:', userError.message);
-    return res.status(503).json({ error: 'Could not sign in with Google. Please try again later.' });
-  }
-
-  if (!user) {
-    if (!(await supportsSecurityQuestions())) {
-      return res.status(503).json({
-        code: 'DATABASE_SCHEMA_NOT_READY',
-        error: 'Security question support is not available yet. Apply the latest database schema and try again.',
-      });
-    }
-    const securityQuestions = validateSecurityQuestions(req.body.security_questions);
-    if (!securityQuestions) {
-      return res.status(400).json({ error: 'New accounts must set two security questions before signing up with Google.' });
-    }
-    const securityQuestionFields = await hashSecurityQuestions(securityQuestions);
-    const fullName = typeof claims.name === 'string' && claims.name.trim()
-      ? claims.name.trim().slice(0, 100)
-      : email.split('@')[0];
-    const confirmationEnabled = await supportsEmailConfirmation();
-    const result = await supabase.from('users').insert({
-      id: uuidv4(),
-      email,
-      password_hash: null,
-      full_name: fullName,
-      role: 'student',
-      ...securityQuestionFields,
-      ...(confirmationEnabled ? { email_verified: false } : {}),
-    }).select().single();
-    user = result.data;
-    userError = result.error;
-    if (userError?.code === '23505') {
-      const retry = await supabase.from('users').select('*').eq('email', email).maybeSingle();
-      user = retry.data;
-      userError = retry.error;
-    }
-    if (userError || !user) {
-      console.error('Google account could not be created:', userError?.message || 'No account returned.');
-      return res.status(503).json({ error: 'Could not create your account. Please try again later.' });
-    }
-  } else if (user.email_verified === false && await supportsEmailConfirmation()) {
-    // Google has already verified the address. Existing accounts must not be
-    // forced back through an email-confirmation link.
-    const { data: verifiedUser, error: verificationError } = await supabase.from('users').update({
-      email_verified: true,
-      email_confirmation_token_hash: null,
-      email_confirmation_expires: null,
-    }).eq('id', user.id).select('*').single();
-    if (verificationError) {
-      console.error('Existing Google account could not be verified:', verificationError.message);
-      return res.status(503).json({ error: 'Could not complete Google sign-in. Please try again.' });
-    }
-    user = verifiedUser;
-  }
-
-  if (user.email_verified === false) {
-    try {
-      await sendConfirmationEmail(user);
-    } catch (mailError) {
-      console.error('Google account confirmation email failed:', mailError.message);
-      return res.status(503).json({
-        code: 'CONFIRMATION_DELIVERY_FAILED',
-        email: user.email,
-        error: 'Your account was created, but the confirmation email could not be sent. Request a new link.',
-      });
-    }
-    return res.status(202).json({
-      confirmationRequired: true,
-      email: user.email,
-      message: 'Check your email for a link to confirm your account.',
-    });
-  }
-
-  res.json({ token: signToken(user.id), user: safeUser(user) });
 });
 
 // ─── Password Reset with OTP ──────────────────────────────────────────────
