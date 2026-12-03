@@ -22,7 +22,7 @@ describe('generatePayfastSignature', () => {
     assert.equal(pfEncode(" !'()*~ + "), '%21%27%28%29%2A%7E+%2B');
   });
 
-  it('preserves submitted form field order and omits blank values', () => {
+  it('preserves submitted field order and omits blank values', () => {
     const data = {
       merchant_id: '123456',
       merchant_key: 'keyABC',

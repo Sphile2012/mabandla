@@ -18,6 +18,7 @@ export function generatePayfastSignature(data, passphrase) {
   const pairs = [];
 
   for (const key of Object.keys(data)) {
+    if (key === 'signature') continue;
     const value = data[key];
     if (value !== '' && value !== undefined && value !== null) {
       pairs.push(`${key}=${pfEncode(value)}`);
