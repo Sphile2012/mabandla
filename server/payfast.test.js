@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMonthlySubscriptionFields, generatePayfastSignature, pfEncode } from './payfast.js';
+import {
+  createMonthlySubscriptionFields,
+  createPayfastCheckoutHtml,
+  generatePayfastSignature,
+  pfEncode,
+} from './payfast.js';
 
 describe('generatePayfastSignature', () => {
   it('orders recurring fields as required by PayFast', () => {
@@ -50,6 +55,27 @@ describe('generatePayfastSignature', () => {
     assert.equal(
       generatePayfastSignature({ first: 'one', blank: '', second: 'two' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
+    );
+  });
+});
+
+describe('createPayfastCheckoutHtml', () => {
+  it('creates a PayFast-only auto-submit form and escapes field values', () => {
+    const html = createPayfastCheckoutHtml({
+      item_name: 'Math & <Science>',
+      signature: 'abc123',
+    }, 'https://www.payfast.co.za/eng/process');
+
+    assert.match(html, /action="https:\/\/www\.payfast\.co\.za\/eng\/process"/);
+    assert.match(html, /name="item_name" value="Math &amp; &lt;Science&gt;"/);
+    assert.match(html, /name="signature" value="abc123"/);
+    assert.match(html, /document\.getElementById\('payfast-checkout'\)\.submit\(\)/);
+  });
+
+  it('rejects non-PayFast checkout URLs', () => {
+    assert.throws(
+      () => createPayfastCheckoutHtml({}, 'https://attacker.example/eng/process'),
+      /Invalid PayFast checkout URL/,
     );
   });
 });

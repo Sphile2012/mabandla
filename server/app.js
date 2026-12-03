@@ -15,6 +15,7 @@
  *   POST /api/functions/getAdminStats
  *   POST /api/functions/sendNewVideoNotifications
  *   POST /api/functions/validateVideoUpload
+ *   POST /api/payfast-checkout
  *   POST /api/payfast-webhook
  *   POST /api/upload
  */
@@ -33,7 +34,7 @@ import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { createDailyChallenge, isCorrectDailyAnswer } from './dailyChallenge.js';
-import { createMonthlySubscriptionFields, generatePayfastSignature, pfEncode } from './payfast.js';
+import { createMonthlySubscriptionFields, createPayfastCheckoutHtml, generatePayfastSignature, pfEncode } from './payfast.js';
 import { redactStudyGroupRecord } from './entityPrivacy.js';
 import { getUploadValidationError } from './uploadRules.js';
 import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
@@ -1548,6 +1549,85 @@ const safeEqual = (a, b) => {
   const y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+
+app.post('/api/payfast-checkout', limiter(60_000, 30, 'Too many checkout attempts.'), async (req, res) => {
+  const raw = req.body || {};
+  const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
+  if (!merchantId || !merchantKey || !passphrase) {
+    return res.status(503).json({ error: 'Payments are not configured.' });
+  }
+
+  const allowedFields = [
+    'merchant_id', 'merchant_key', 'return_url', 'cancel_url', 'notify_url',
+    'name_first', 'name_last', 'email_address', 'm_payment_id', 'amount',
+    'item_name', 'item_description', 'custom_str1', 'custom_str2', 'custom_str3',
+    'subscription_type', 'billing_date', 'recurring_amount', 'frequency', 'cycles',
+  ];
+  const fieldNames = Object.keys(raw).filter((key) => key !== 'signature');
+  if (
+    fieldNames.length !== allowedFields.length
+    || fieldNames.some((key) => !allowedFields.includes(key))
+    || !safeEqual(String(raw.signature || '').toLowerCase(), generatePayfastSignature(
+      Object.fromEntries(fieldNames.map((key) => [key, raw[key]])),
+      passphrase,
+    ))
+  ) {
+    return res.status(400).json({ error: 'Invalid PayFast checkout request.' });
+  }
+
+  const fields = Object.fromEntries(fieldNames.map((key) => [key, String(raw[key] ?? '')]));
+  const grade = fields.custom_str2;
+  const tier = fields.custom_str3;
+  const amount = Object.hasOwn(PAYFAST_PLANS, tier) ? PAYFAST_PLANS[tier] : null;
+  const userId = fields.custom_str1;
+  const appOrigin = getAppOrigin();
+  if (
+    fields.merchant_id !== String(merchantId)
+    || fields.merchant_key !== String(merchantKey)
+    || !PAYFAST_GRADES.includes(grade)
+    || !amount
+    || fields.amount !== amount.toFixed(2)
+    || fields.recurring_amount !== amount.toFixed(2)
+    || fields.item_name !== `${grade} ${tier} Subscription`
+    || fields.item_description !== `Monthly subscription for ${grade} Mathematics - ${tier} Plan`
+    || fields.subscription_type !== '1'
+    || fields.frequency !== '3'
+    || fields.cycles !== '0'
+    || !/^\d{4}-\d{2}-\d{2}$/.test(fields.billing_date)
+    || !userId
+    || !/^\d+$/.test(fields.m_payment_id.slice(userId.length + 1))
+    || !fields.m_payment_id.startsWith(`${userId}_`)
+    || !appOrigin
+    || fields.return_url !== `${appOrigin}/PaymentSuccess`
+    || fields.cancel_url !== `${appOrigin}/Pricing?payment=cancelled`
+    || fields.notify_url !== `${appOrigin}/api/payfast-webhook`
+  ) {
+    return res.status(400).json({ error: 'Invalid PayFast checkout details.' });
+  }
+
+  const { data: user, error: userError } = await supabase
+    .from('users')
+    .select('id, email')
+    .eq('id', userId)
+    .maybeSingle();
+  if (userError) {
+    console.error('PayFast checkout: user lookup failed', userError.message);
+    return res.status(503).json({ error: 'Unable to verify the payment account.' });
+  }
+  if (!user || String(user.email).toLowerCase() !== fields.email_address.toLowerCase()) {
+    return res.status(400).json({ error: 'Invalid PayFast payment account.' });
+  }
+
+  const paymentData = { ...fields, signature: String(raw.signature) };
+  const paymentUrl = `${payfastHost()}/eng/process`;
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; form-action https:; base-uri 'none'; object-src 'none'",
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.type('html').send(createPayfastCheckoutHtml(paymentData, paymentUrl));
+});
 
 app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), express.urlencoded({ extended: true, limit: '20kb' }), async (req, res) => {
   try {
