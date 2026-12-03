@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Users, Plus, Search, UserPlus, Calendar, Crown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,18 +8,15 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { prince } from '@/api/princeClient';
+import { useAuth } from '@/lib/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export default function StudyGroups() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formData, setFormData] = useState({ name: '', description: '', max_members: 10 });
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const { data: groups = [], isLoading } = useQuery({
     queryKey: ['study-groups'],

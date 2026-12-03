@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -6,14 +6,11 @@ import { Award, Download, Share2, Calendar, Trophy, Star, CheckCircle, Printer }
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Certificates() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const certificateRef = useRef(null);
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const { data: xpEvents = [] } = useQuery({
     queryKey: ['xp-events', user?.email],

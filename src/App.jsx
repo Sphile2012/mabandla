@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -34,6 +34,10 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout ?
   <Layout currentPageName={currentPageName}>{children}</Layout>
   : <>{children}</>;
 
+const PageLoading = () => (
+  <div className="flex min-h-[50vh] items-center justify-center" role="status">Loading page…</div>
+);
+
 function FeatureRoute({ children }) {
   const location = useLocation();
   const returnPath = `${location.pathname}${location.search}${location.hash}`;
@@ -48,7 +52,7 @@ function FeatureRoute({ children }) {
   }, [isAuthenticated, isLoadingAuth, returnPath]);
 
   if (isLoadingAuth) {
-    return <div className="flex min-h-[50vh] items-center justify-center" role="status">Checking your sign-in…</div>;
+    return <div className="flex min-h-[50vh] items-center justify-center" role="status">Loading your page…</div>;
   }
   if (authError) {
     return (
@@ -81,17 +85,19 @@ function PageRoute({ path, Page }) {
 
 const AuthenticatedApp = () => {
   return (
-    <Routes>
-      <Route path="/" element={<PageRoute path={mainPageKey} Page={MainPage} />} />
-      {Object.entries(Pages).map(([path, Page]) => (
-        <Route
-          key={path}
-          path={`/${path}`}
-          element={<PageRoute path={path} Page={Page} />}
-        />
-      ))}
-      <Route path="*" element={<PageNotFound />} />
-    </Routes>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route path="/" element={<PageRoute path={mainPageKey} Page={MainPage} />} />
+        {Object.entries(Pages).map(([path, Page]) => (
+          <Route
+            key={path}
+            path={`/${path}`}
+            element={<PageRoute path={path} Page={Page} />}
+          />
+        ))}
+        <Route path="*" element={<PageNotFound />} />
+      </Routes>
+    </Suspense>
   );
 };
 

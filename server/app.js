@@ -30,14 +30,16 @@ import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
+import { Readable } from 'node:stream';
 import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { createDailyChallenge, isCorrectDailyAnswer } from './dailyChallenge.js';
 import { createMonthlySubscriptionFields, createPayfastCheckoutHtml, generatePayfastSignature, pfEncode } from './payfast.js';
-import { redactStudyGroupRecord } from './entityPrivacy.js';
+import { canReadUserRecord, redactCommentRecord, redactStudyGroupRecord } from './entityPrivacy.js';
 import { getUploadValidationError } from './uploadRules.js';
 import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
+import { normalizeSecurityAnswer, SECURITY_QUESTIONS } from '../src/lib/securityQuestions.js';
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 const requiredConfigErrors = [];
@@ -132,9 +134,13 @@ app.use('/api/auth/register', limiter(60 * 60_000, 10, 'Too many sign-ups from t
 app.use(['/api/auth/forgot-password', '/api/auth/verify-otp', '/api/auth/reset-password',
   '/api/auth/confirm-email', '/api/auth/resend-confirmation'],
   limiter(15 * 60_000, 10, 'Too many reset attempts. Try again in 15 minutes.'));
+app.use(['/api/auth/reset-with-current-password', '/api/auth/reset-with-security-questions',
+  '/api/auth/reset-password-link', '/api/auth/change-password'],
+  limiter(15 * 60_000, 10, 'Too many password attempts. Try again in 15 minutes.'));
 app.use('/api/auth/google', limiter(15 * 60_000, 10, 'Too many Google sign-in attempts. Try again later.'));
 app.use('/api/functions/downloadNotes', limiter(60_000, 10, 'Too many download requests. Please wait.'));
 app.use('/api/functions/trackVideoView', limiter(60_000, 30, 'Too many video view requests. Please wait.'));
+app.use('/api/functions/chatAssistant', limiter(60_000, 12, 'Too many assistant requests. Please wait.'));
 
 app.get('/api/health', async (_req, res) => {
   const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
@@ -146,6 +152,7 @@ app.get('/api/health', async (_req, res) => {
     ? 'configured'
     : 'not_configured';
   const googleConfiguration = process.env.GOOGLE_CLIENT_ID ? 'configured' : 'not_configured';
+  const assistantConfiguration = process.env.AI_API_KEY ? 'configured' : 'not_configured';
 
   if (requiredConfigErrors.length) {
     return res.status(503).json({
@@ -154,6 +161,7 @@ app.get('/api/health', async (_req, res) => {
       payments: paymentConfiguration,
       email: emailConfiguration,
       google: googleConfiguration,
+      assistant: assistantConfiguration,
       errors: requiredConfigErrors,
     });
   }
@@ -170,16 +178,22 @@ app.get('/api/health', async (_req, res) => {
         payments: paymentConfiguration,
         email: emailConfiguration,
         google: googleConfiguration,
+        assistant: assistantConfiguration,
         errors: ['The database connection could not be verified.'],
       });
     }
 
+    const { error: recoverySchemaError } = await supabase.from('users')
+      .select('password_reset_token_hash,password_reset_expires,security_question_1,security_answer_1_hash,security_question_2,security_answer_2_hash')
+      .limit(1);
     return res.json({
       status: 'ok',
       database: 'connected',
       payments: paymentConfiguration,
       email: emailConfiguration,
       google: googleConfiguration,
+      assistant: assistantConfiguration,
+      password_recovery: recoverySchemaError ? 'schema_not_ready' : 'configured',
     });
   } catch (error) {
     console.error('Database health check failed:', error.message);
@@ -189,6 +203,7 @@ app.get('/api/health', async (_req, res) => {
       payments: paymentConfiguration,
       email: emailConfiguration,
       google: googleConfiguration,
+      assistant: assistantConfiguration,
       errors: ['The database connection could not be verified.'],
     });
   }
@@ -347,8 +362,34 @@ function safeUser(user) {
     'otp_expires',
     'otp_attempts',
     'otp_verified',
+    'security_answer_1_hash',
+    'security_answer_2_hash',
+    'password_reset_token_hash',
+    'password_reset_expires',
   ]) delete safe[field];
   return safe;
+}
+
+function validateSecurityQuestions(questions) {
+  if (!Array.isArray(questions) || questions.length !== 2) return null;
+  const allowedQuestions = new Set(SECURITY_QUESTIONS.map(({ id }) => id));
+  const normalized = questions.map((item) => ({
+    question: item?.question,
+    answer: normalizeSecurityAnswer(item?.answer),
+  }));
+  if (normalized.some(({ question, answer }) => (
+    !allowedQuestions.has(question) || answer.length < 3 || answer.length > 100
+  )) || normalized[0].question === normalized[1].question) return null;
+  return normalized;
+}
+
+async function hashSecurityQuestions(questions) {
+  return {
+    security_question_1: questions[0].question,
+    security_answer_1_hash: await bcrypt.hash(questions[0].answer, 12),
+    security_question_2: questions[1].question,
+    security_answer_2_hash: await bcrypt.hash(questions[1].answer, 12),
+  };
 }
 
 // Only these profile fields can be edited by the learner, and only with sane values.
@@ -379,6 +420,12 @@ const HIDDEN_COLUMNS = new Set([
   'otp_verified',
   'notes_url',
   'password_changed_at',
+  'password_reset_token_hash',
+  'password_reset_expires',
+  'security_question_1',
+  'security_question_2',
+  'security_answer_1_hash',
+  'security_answer_2_hash',
 ]);
 function columnAllowed(entity, column, user) {
   if (typeof column !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(column)) return false;
@@ -448,12 +495,23 @@ async function supportsEmailConfirmation() {
   return !error;
 }
 
+async function supportsSecurityQuestions() {
+  const { error } = await supabase.from('users')
+    .select('security_question_1,security_answer_1_hash,security_question_2,security_answer_2_hash')
+    .limit(1);
+  return !error;
+}
+
 app.post('/api/auth/register', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const full_name = String(req.body.full_name || '').trim();
   const { password } = req.body;
   if (!/^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email) || typeof password !== 'string' || password.length < 8 || password.length > 128 || !full_name || full_name.length > 100) {
     return res.status(400).json({ error: 'A valid email, a name, and a password of at least 8 characters are required.' });
+  }
+  const securityQuestions = validateSecurityQuestions(req.body.security_questions);
+  if (!securityQuestions) {
+    return res.status(400).json({ error: 'Choose two different security questions and provide an answer of at least 3 characters for each.' });
   }
   const { data: existing, error: existingError } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
   if (existingError) {
@@ -469,11 +527,20 @@ app.post('/api/auth/register', async (req, res) => {
     });
   }
 
+  const securityQuestionFields = await hashSecurityQuestions(securityQuestions);
   const hash = await bcrypt.hash(password, 12);
   const id = uuidv4();
   const { data, error } = await supabase
     .from('users')
-    .insert({ id, email, password_hash: hash, full_name, role: 'student', email_verified: false })
+    .insert({
+      id,
+      email,
+      password_hash: hash,
+      full_name,
+      role: 'student',
+      email_verified: false,
+      ...securityQuestionFields,
+    })
     .select()
     .single();
   if (error) {
@@ -670,6 +737,17 @@ app.post('/api/auth/google', async (req, res) => {
   }
 
   if (!user) {
+    if (!(await supportsSecurityQuestions())) {
+      return res.status(503).json({
+        code: 'DATABASE_SCHEMA_NOT_READY',
+        error: 'Security question support is not available yet. Apply the latest database schema and try again.',
+      });
+    }
+    const securityQuestions = validateSecurityQuestions(req.body.security_questions);
+    if (!securityQuestions) {
+      return res.status(400).json({ error: 'New accounts must set two security questions before signing up with Google.' });
+    }
+    const securityQuestionFields = await hashSecurityQuestions(securityQuestions);
     const fullName = typeof claims.name === 'string' && claims.name.trim()
       ? claims.name.trim().slice(0, 100)
       : email.split('@')[0];
@@ -680,6 +758,7 @@ app.post('/api/auth/google', async (req, res) => {
       password_hash: null,
       full_name: fullName,
       role: 'student',
+      ...securityQuestionFields,
       ...(confirmationEnabled ? { email_verified: false } : {}),
     }).select().single();
     user = result.data;
@@ -759,43 +838,34 @@ function getMailer() {
 }
 const normaliseEmail = (e) => String(e || '').trim().toLowerCase();
 
-app.post('/api/auth/forgot-password', async (req, res) => {
-  const email = normaliseEmail(req.body.email);
-  if (!email) return res.status(400).json({ error: 'Email is required' });
-  const generic = { message: 'If an account exists with this email, a reset code has been sent.' };
+async function sendPasswordResetInstructions(userId, email) {
   const mailer = getMailer();
-  if (!mailer) {
-    return res.status(503).json({ error: 'Password reset email is not configured on this server.' });
-  }
-
-  const { data: user, error: lookupError } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
-  if (lookupError) {
-    console.error('Password reset account lookup failed:', lookupError.message);
-    return res.status(503).json({ error: 'Could not start password reset. Please try again later.' });
-  }
-  if (!user) return res.json(generic);
-
+  if (!mailer) return 'Password reset email is not configured on this server.';
   const otp = String(crypto.randomInt(100000, 1000000));
+  const resetToken = crypto.randomBytes(32).toString('hex');
+  const resetTokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
   const { error: saveOtpError } = await supabase.from('users').update({
     otp_hash: hashOtp(email, otp),
     otp_expires: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     otp_attempts: 0,
     otp_verified: false,
-  }).eq('id', user.id);
+    password_reset_token_hash: resetTokenHash,
+    password_reset_expires: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+  }).eq('id', userId);
   if (saveOtpError) {
     console.error('Password reset code could not be saved:', saveOtpError.message);
-    return res.status(503).json({ error: 'Could not start password reset. Please try again later.' });
+    return 'Could not start password reset. Please try again later.';
   }
 
   try {
     const appOrigin = getAppOrigin();
-    const resetLink = appOrigin ? `${appOrigin}/ResetPassword?email=${encodeURIComponent(email)}` : '';
+    const resetLink = appOrigin ? `${appOrigin}/ResetPassword?token=${encodeURIComponent(resetToken)}` : '';
     const delivery = await mailer.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: email,
-      subject: 'Your Prince Math Academy reset code',
-      text: `Your password reset code is ${otp}. It expires in 10 minutes.${resetLink ? `\n\nReset your password here: ${resetLink}` : ''}\n\nIf you did not ask for it, ignore this email.`,
-      html: `<div style="font-family:sans-serif"><h2>Prince Math Academy</h2><p>Your password reset code is</p><p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#6d28d9">${otp}</p><p>It expires in 10 minutes.</p>${resetLink ? `<p><a href="${resetLink}" style="display:inline-block;padding:12px 18px;background:#7c3aed;color:#fff;text-decoration:none;border-radius:10px;font-weight:600">Reset password</a></p><p style="font-size:12px;color:#64748b">If the button does not work, open this link: <a href="${resetLink}">${resetLink}</a></p>` : ''}<p>If you did not ask for it, ignore this email.</p></div>`,
+      subject: 'Reset your Prince Math Academy password',
+      text: `Use this secure link to reset your password within 10 minutes:\n\n${resetLink || 'A reset link is unavailable; use the emailed code on the Reset Password page.'}\n\nYou can also enter this reset code: ${otp}\n\nIf you did not ask for a reset, ignore this email.`,
+      html: `<div style="font-family:sans-serif"><h2>Prince Math Academy</h2>${resetLink ? `<p><a href="${resetLink}" style="display:inline-block;padding:12px 18px;background:#7c3aed;color:#fff;text-decoration:none;border-radius:10px;font-weight:600">Reset password</a></p><p style="font-size:12px;color:#64748b">This link expires in 10 minutes. If the button does not work, open: <a href="${resetLink}">${resetLink}</a></p>` : '<p>Open the Reset Password page to continue.</p>'}<p>Or enter this 6-digit code: <strong style="font-size:24px;letter-spacing:4px;color:#6d28d9">${otp}</strong></p><p>If you did not ask for a reset, ignore this email.</p></div>`,
     });
     const accepted = delivery.accepted?.some((recipient) => (
       (typeof recipient === 'string' ? recipient : recipient.address).toLowerCase() === email
@@ -808,10 +878,32 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       otp_expires: null,
       otp_attempts: 0,
       otp_verified: false,
-    }).eq('id', user.id);
+      password_reset_token_hash: null,
+      password_reset_expires: null,
+    }).eq('id', userId);
     if (clearOtpError) console.error('Failed to clear undelivered reset code:', clearOtpError.message);
-    return res.status(503).json({ error: 'Reset email could not be sent. Please try again later.' });
+    return 'Reset email could not be sent. Please try again later.';
   }
+  return null;
+}
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const email = normaliseEmail(req.body.email);
+  if (!email) return res.status(400).json({ error: 'Email is required' });
+  const generic = { message: 'If an account exists with this email, password reset instructions have been sent.' };
+  if (!getMailer()) {
+    return res.status(503).json({ error: 'Password reset email is not configured on this server.' });
+  }
+
+  const { data: user, error: lookupError } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
+  if (lookupError) {
+    console.error('Password reset account lookup failed:', lookupError.message);
+    return res.status(503).json({ error: 'Could not start password reset. Please try again later.' });
+  }
+  if (!user) return res.json(generic);
+
+  const sendError = await sendPasswordResetInstructions(user.id, email);
+  if (sendError) return res.status(503).json({ error: sendError });
   res.json(generic);
 });
 
@@ -861,7 +953,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
   if (!email || !otp || typeof new_password !== 'string') {
     return res.status(400).json({ error: 'Email, OTP, and new password are required' });
   }
-  if (new_password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  if (new_password.length < 8 || new_password.length > 128) return res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
 
   const result = await checkOtp(email, otp);
   if (result.serviceError) return res.status(503).json({ error: 'Could not verify the code. Please try again later.' });
@@ -870,10 +962,143 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   const hash = await bcrypt.hash(new_password, 12);
   const { error } = await supabase.from('users').update({
-    password_hash: hash, password_changed_at: new Date().toISOString(), otp_hash: null, otp_expires: null, otp_attempts: 0, otp_verified: false,
+    password_hash: hash,
+    password_changed_at: new Date().toISOString(),
+    otp_hash: null,
+    otp_expires: null,
+    otp_attempts: 0,
+    otp_verified: false,
+    password_reset_token_hash: null,
+    password_reset_expires: null,
   }).eq('id', result.user.id);
   if (error) return res.status(400).json({ error: 'Could not reset the password.' });
   res.json({ message: 'Password reset successfully.' });
+});
+
+app.post('/api/auth/reset-password-link', async (req, res) => {
+  const { token, new_password } = req.body;
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)
+    || typeof new_password !== 'string' || new_password.length < 8 || new_password.length > 128) {
+    return res.status(400).json({ error: 'The reset link or new password is invalid.' });
+  }
+
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const { data: user, error } = await supabase.from('users').update({
+    password_hash: await bcrypt.hash(new_password, 12),
+    password_changed_at: new Date().toISOString(),
+    otp_hash: null,
+    otp_expires: null,
+    otp_attempts: 0,
+    otp_verified: false,
+    password_reset_token_hash: null,
+    password_reset_expires: null,
+  }).eq('password_reset_token_hash', tokenHash)
+    .gt('password_reset_expires', new Date().toISOString())
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    console.error('Password reset link could not be applied:', error.message);
+    return res.status(503).json({ error: 'Could not reset the password. Please try again.' });
+  }
+  if (!user) return res.status(400).json({ error: 'This reset link is invalid, expired, or already used.' });
+  res.json({ message: 'Password reset successfully.' });
+});
+
+async function saveNewPassword(userId, newPassword) {
+  const { error } = await supabase.from('users').update({
+    password_hash: await bcrypt.hash(newPassword, 12),
+    password_changed_at: new Date().toISOString(),
+    otp_hash: null,
+    otp_expires: null,
+    otp_attempts: 0,
+    otp_verified: false,
+    password_reset_token_hash: null,
+    password_reset_expires: null,
+  }).eq('id', userId);
+  return error;
+}
+
+app.post('/api/auth/change-password', requireAuth, async (req, res) => {
+  const { current_password, new_password } = req.body;
+  if (typeof current_password !== 'string' || typeof new_password !== 'string'
+    || new_password.length < 8 || new_password.length > 128) {
+    return res.status(400).json({ error: 'Enter your current password and a new password of 8 to 128 characters.' });
+  }
+  if (!req.user.password_hash || !(await bcrypt.compare(current_password, req.user.password_hash))) {
+    return res.status(400).json({ error: 'Your current password is incorrect. Google-only accounts can use password reset by email.' });
+  }
+
+  const error = await saveNewPassword(req.user.id, new_password);
+  if (error) {
+    console.error('Signed-in password change failed:', error.message);
+    return res.status(503).json({ error: 'Could not change your password. Please try again.' });
+  }
+  res.json({ message: 'Password changed successfully. Please sign in again.' });
+});
+
+app.post('/api/auth/reset-with-current-password', async (req, res) => {
+  const email = normaliseEmail(req.body.email);
+  const { current_password, new_password } = req.body;
+  if (!email || typeof current_password !== 'string' || typeof new_password !== 'string'
+    || new_password.length < 8 || new_password.length > 128) {
+    return res.status(400).json({ error: 'Enter your email, previous password, and a new password of 8 to 128 characters.' });
+  }
+
+  const { data: user, error: lookupError } = await supabase.from('users')
+    .select('id,password_hash').eq('email', email).maybeSingle();
+  if (lookupError) {
+    console.error('Password recovery lookup failed:', lookupError.message);
+    return res.status(503).json({ error: 'Could not verify the previous password. Please try again.' });
+  }
+  const valid = await bcrypt.compare(current_password, user?.password_hash || DUMMY_HASH);
+  if (!user || !user.password_hash || !valid) {
+    return res.status(400).json({ error: 'The email or previous password is incorrect.' });
+  }
+
+  const error = await saveNewPassword(user.id, new_password);
+  if (error) {
+    console.error('Password recovery with previous password failed:', error.message);
+    return res.status(503).json({ error: 'Could not reset the password. Please try again.' });
+  }
+  res.json({ message: 'Password reset successfully.' });
+});
+
+app.post('/api/auth/reset-with-security-questions', async (req, res) => {
+  const email = normaliseEmail(req.body.email);
+  const questions = validateSecurityQuestions(req.body.security_questions);
+  if (!email || !questions) {
+    return res.status(400).json({ error: 'Enter your email and both security answers.' });
+  }
+  if (!getMailer()) {
+    return res.status(503).json({ error: 'Password reset email is not configured on this server.' });
+  }
+
+  const { data: user, error: lookupError } = await supabase.from('users')
+    .select('id,security_question_1,security_answer_1_hash,security_question_2,security_answer_2_hash')
+    .eq('email', email)
+    .maybeSingle();
+  if (lookupError) {
+    console.error('Security question recovery lookup failed:', lookupError.message);
+    return res.status(503).json({ error: 'Could not verify your answers. Please try again.' });
+  }
+  const [firstAnswerMatches, secondAnswerMatches] = await Promise.all([
+    bcrypt.compare(questions[0].answer, user?.security_answer_1_hash || DUMMY_HASH),
+    bcrypt.compare(questions[1].answer, user?.security_answer_2_hash || DUMMY_HASH),
+  ]);
+  const questionsMatch = user
+    && questions[0].question === user.security_question_1
+    && questions[1].question === user.security_question_2;
+  if (!questionsMatch || !firstAnswerMatches || !secondAnswerMatches) {
+    return res.json({
+      message: 'If the account and answers are correct, password reset instructions have been emailed.',
+    });
+  }
+
+  const sendError = await sendPasswordResetInstructions(user.id, email);
+  if (sendError) return res.status(503).json({ error: sendError });
+  res.json({
+    message: 'If the account and answers are correct, password reset instructions have been emailed.',
+  });
 });
 
 // ─── Access control ──────────────────────────────────────────────────────────
@@ -896,7 +1121,14 @@ async function redactVideo(video, user) {
   delete out.notes_url;
   if (!userHasVideoAccess(user, video)) delete out.video_url;
   else {
-    out.video_url = await signPrivate(video.video_url);
+    if (typeof video.video_url === 'string' && video.video_url.startsWith('private:')) {
+      const playbackToken = jwt.sign({
+        sub: user.id,
+        video_id: video.id,
+        purpose: 'video_stream',
+      }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+      out.video_url = `/api/videos/${encodeURIComponent(video.id)}/stream?token=${encodeURIComponent(playbackToken)}`;
+    }
     if (user?.role === 'admin') out.notes_url = video.notes_url;
   }
   return out;
@@ -989,7 +1221,7 @@ app.get('/api/entities/:entity', authenticatePrivateEntityRead, async (req, res)
 
   // Normalise: expose created_at as created_date for frontend compatibility
   const rows = await Promise.all(result.map(async (r) => {
-    const safeRow = redactStudyGroupRecord(entity, r, req.user);
+    const safeRow = redactCommentRecord(entity, redactStudyGroupRecord(entity, r, req.user));
     return normalise(entity === 'Video' ? await redactVideo(safeRow, req.user) : safeRow);
   }));
   res.json(rows);
@@ -1008,6 +1240,9 @@ app.get('/api/entities/:entity/:id', authenticatePrivateEntityRead, async (req, 
   const { data, error } = await supabase.from(TABLE(entity))
     .select(entity === 'User' ? PUBLIC_USER_FIELDS : '*').eq('id', id).single();
   if (error) return res.status(404).json({ error: 'Not found' });
+  if (entity === 'User' && !canReadUserRecord(req.user, data)) {
+    return res.status(404).json({ error: 'Not found' });
+  }
   if (entity === 'Announcement' && (!req.user || req.user.role !== 'admin')) {
     if (data.is_deleted || data.is_active === false || (data.expires_at && new Date(data.expires_at).getTime() <= Date.now())) {
       return res.status(404).json({ error: 'Not found' });
@@ -1016,7 +1251,7 @@ app.get('/api/entities/:entity/:id', authenticatePrivateEntityRead, async (req, 
   if (req.user && req.user.role !== 'admin' && ['Favorite', 'XPEvent', 'Notification', 'Message', 'VideoProgress', 'Feedback'].includes(entity) && !ownsRecord(data, req.user)) {
     return res.status(404).json({ error: 'Not found' });
   }
-  const safeData = redactStudyGroupRecord(entity, data, req.user);
+  const safeData = redactCommentRecord(entity, redactStudyGroupRecord(entity, data, req.user));
   res.json(normalise(entity === 'Video' ? await redactVideo(safeData, req.user) : safeData));
 });
 
@@ -1078,7 +1313,7 @@ app.post('/api/entities/:entity', requireAuth, async (req, res) => {
   }
   const { data, error } = await supabase.from(TABLE(entity)).insert(payload).select().single();
   if (error) return res.status(400).json({ error: error.message });
-  res.status(201).json(normalise(data));
+  res.status(201).json(normalise(redactCommentRecord(entity, data)));
 });
 
 // PATCH /api/entities/:entity/:id — users can only edit their own records
@@ -1172,7 +1407,7 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
   }
   const { data, error } = await supabase.from(TABLE(entity)).update(updates).eq('id', id).select().single();
   if (error) return res.status(400).json({ error: error.message });
-  res.json(normalise(data));
+  res.json(normalise(redactCommentRecord(entity, data)));
 });
 
 // DELETE /api/entities/:entity/:id — users can only delete their own records
@@ -1262,6 +1497,77 @@ app.post('/api/functions/dailyChallenge/submit', requireAuth, async (req, res) =
     xp_earned: submission.xp_earned,
     explanation: challenge.explanation,
   });
+});
+
+app.post('/api/functions/chatAssistant', requireAuth, async (req, res) => {
+  const apiKey = process.env.AI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'The study assistant is not configured yet. Please use Feedback to contact the academy.' });
+  }
+
+  const messages = req.body?.messages;
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > 10) {
+    return res.status(400).json({ error: 'Send up to 10 messages to the study assistant.' });
+  }
+
+  const conversation = [];
+  for (const message of messages) {
+    if (!['user', 'assistant'].includes(message?.role)
+      || typeof message.content !== 'string'
+      || !message.content.trim()
+      || message.content.length > 2000) {
+      return res.status(400).json({ error: 'Each message must contain valid text of up to 2000 characters.' });
+    }
+    conversation.push({ role: message.role, content: message.content.trim() });
+  }
+  if (conversation[conversation.length - 1].role !== 'user') {
+    return res.status(400).json({ error: 'Send a question to continue the conversation.' });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  let providerResponse;
+  try {
+    providerResponse = await fetch(process.env.AI_API_URL || 'https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: process.env.AI_MODEL || 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: 'You are the Prince Math Academy study assistant. Help learners understand Grade 10–12 mathematics with clear, step-by-step explanations. You may help users navigate the academy. Do not request, reveal, or claim access to passwords, payment details, email addresses, or other private account data. If a learner needs account support, direct them to the Feedback page.',
+          },
+          ...conversation,
+        ],
+        max_tokens: 700,
+        temperature: 0.3,
+      }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    console.error('Study assistant provider request failed:', error.name || 'NetworkError');
+    return res.status(502).json({ error: 'The study assistant is temporarily unavailable. Please try again.' });
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  let providerData;
+  try {
+    providerData = await providerResponse.json();
+  } catch {
+    providerData = null;
+  }
+  const reply = providerData?.choices?.[0]?.message?.content;
+  if (!providerResponse.ok || typeof reply !== 'string' || !reply.trim()) {
+    console.error('Study assistant provider returned an unsuccessful response:', providerResponse.status);
+    return res.status(502).json({ error: 'The study assistant could not answer just now. Please try again.' });
+  }
+
+  res.json({ reply: reply.trim().slice(0, 4000) });
 });
 
 const XP_REWARDS = {
@@ -1768,6 +2074,78 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500
 const PUBLIC_BUCKET = 'prince-math';
 const PRIVATE_BUCKET = 'prince-math-private';
 
+app.get('/api/videos/:id/stream', async (req, res) => {
+  const { token } = req.query;
+  if (typeof token !== 'string') return res.status(401).json({ error: 'Video access has expired. Reload the lesson to continue.' });
+
+  let claims;
+  try {
+    claims = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return res.status(401).json({ error: 'Video access has expired. Reload the lesson to continue.' });
+  }
+  if (claims.purpose !== 'video_stream' || claims.video_id !== req.params.id) {
+    return res.status(403).json({ error: 'This video link is not valid for this lesson.' });
+  }
+
+  const { data: user, error: userError } = await supabase.from('users')
+    .select('*').eq('id', claims.sub).maybeSingle();
+  if (userError) {
+    console.error('Video access account lookup failed:', userError.message);
+    return res.status(503).json({ error: 'Video access could not be verified. Please try again.' });
+  }
+  if (!user || (user.password_changed_at && claims.iat * 1000 < new Date(user.password_changed_at).getTime() - 1000)) {
+    return res.status(401).json({ error: 'Video access has expired. Reload the lesson to continue.' });
+  }
+
+  const { data: video, error: videoError } = await supabase.from('videos')
+    .select('id,video_url').eq('id', req.params.id).maybeSingle();
+  if (videoError) {
+    console.error('Video stream lookup failed:', videoError.message);
+    return res.status(503).json({ error: 'The video could not be loaded. Please try again.' });
+  }
+  if (!video || typeof video.video_url !== 'string' || !video.video_url.startsWith('private:')) {
+    return res.status(404).json({ error: 'Video not found.' });
+  }
+  if (!userHasVideoAccess(user, video)) {
+    return res.status(403).json({ error: 'Your subscription does not include this lesson.' });
+  }
+
+  const requestedRange = req.get('range');
+  if (requestedRange && !/^bytes=\d*-\d*$/.test(requestedRange)) {
+    return res.status(416).set('Accept-Ranges', 'bytes').end();
+  }
+
+  const signedUrl = await signPrivate(video.video_url, 60);
+  if (!signedUrl) return res.status(503).json({ error: 'The video could not be prepared. Please try again.' });
+
+  let upstream;
+  try {
+    upstream = await fetch(signedUrl, {
+      headers: requestedRange ? { Range: requestedRange } : {},
+    });
+  } catch (error) {
+    console.error('Video storage request failed:', error.name || 'NetworkError');
+    return res.status(503).json({ error: 'The video could not be loaded. Please try again.' });
+  }
+  if (!upstream.ok || !upstream.body) {
+    console.error('Video storage returned an unsuccessful response:', upstream.status);
+    return res.status(503).json({ error: 'The video could not be loaded. Please try again.' });
+  }
+
+  res.status(upstream.status);
+  for (const header of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+    const value = upstream.headers.get(header);
+    if (value) res.set(header, value);
+  }
+  res.set({
+    'Cache-Control': 'private, no-store',
+    'Content-Disposition': 'inline',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+});
+
 let bucketReady = null;
 function ensurePrivateBucket() {
   bucketReady ||= supabase.storage.createBucket(PRIVATE_BUCKET, { public: false })
@@ -1825,7 +2203,7 @@ app.post('/api/functions/downloadNotes', requireAuth, async (req, res) => {
     return res.status(403).json({ error: 'Subscribe to unlock this lesson’s notes.' });
   }
 
-  const isStaff = req.user.role === 'admin' || req.user.role === 'teacher';
+  const isStaff = req.user.role === 'admin';
   let remaining = null;
   let url = video.notes_url;
   if (url.startsWith('private:')) {

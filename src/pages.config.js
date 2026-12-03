@@ -4,41 +4,42 @@
  * THE ONLY EDITABLE VALUE: mainPage
  * This controls which page is the landing page (shown when users visit the app).
  */
-import About from './pages/About';
-import AdminUpload from './pages/AdminUpload';
-import Categories from './pages/Categories';
-import Certificates from './pages/Certificates';
-import ChangePassword from './pages/ChangePassword';
-import CompleteProfile from './pages/CompleteProfile';
-import ConfirmAccount from './pages/ConfirmAccount';
-import DailyChallenge from './pages/DailyChallenge';
-import DownloadApp from './pages/DownloadApp';
-import Favorites from './pages/Favorites';
-import Feedback from './pages/Feedback';
-import Flashcards from './pages/Flashcards';
-import ForgotPassword from './pages/ForgotPassword';
-import FormulaSheets from './pages/FormulaSheets';
-import Forum from './pages/Forum';
-import Home from './pages/Home';
-import Leaderboard from './pages/Leaderboard';
-import Login from './pages/Login';
-import Messages from './pages/Messages';
-import OTPVerify from './pages/OTPVerify';
-import ParentPortal from './pages/ParentPortal';
-import PaymentSuccess from './pages/PaymentSuccess';
-import Practice from './pages/Practice';
-import Pricing from './pages/Pricing';
-import Profile from './pages/Profile';
-import PublicProfile from './pages/PublicProfile';
-import Register from './pages/Register';
-import ResetPassword from './pages/ResetPassword';
-import StudentDashboard from './pages/StudentDashboard';
-import StudyGroups from './pages/StudyGroups';
-import VideoPlayer from './pages/VideoPlayer';
-import UserGuide from './pages/UserGuide';
-import WorkedExamples from './pages/WorkedExamples';
+import { lazy } from 'react';
 import __Layout from './Layout.jsx';
 
+const About = lazy(() => import('./pages/About'));
+const AdminUpload = lazy(() => import('./pages/AdminUpload'));
+const Categories = lazy(() => import('./pages/Categories'));
+const Certificates = lazy(() => import('./pages/Certificates'));
+const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const CompleteProfile = lazy(() => import('./pages/CompleteProfile'));
+const ConfirmAccount = lazy(() => import('./pages/ConfirmAccount'));
+const DailyChallenge = lazy(() => import('./pages/DailyChallenge'));
+const DownloadApp = lazy(() => import('./pages/DownloadApp'));
+const Favorites = lazy(() => import('./pages/Favorites'));
+const Feedback = lazy(() => import('./pages/Feedback'));
+const Flashcards = lazy(() => import('./pages/Flashcards'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const FormulaSheets = lazy(() => import('./pages/FormulaSheets'));
+const Forum = lazy(() => import('./pages/Forum'));
+const Home = lazy(() => import('./pages/Home'));
+const Leaderboard = lazy(() => import('./pages/Leaderboard'));
+const Login = lazy(() => import('./pages/Login'));
+const Messages = lazy(() => import('./pages/Messages'));
+const OTPVerify = lazy(() => import('./pages/OTPVerify'));
+const ParentPortal = lazy(() => import('./pages/ParentPortal'));
+const PaymentSuccess = lazy(() => import('./pages/PaymentSuccess'));
+const Practice = lazy(() => import('./pages/Practice'));
+const Pricing = lazy(() => import('./pages/Pricing'));
+const Profile = lazy(() => import('./pages/Profile'));
+const PublicProfile = lazy(() => import('./pages/PublicProfile'));
+const Register = lazy(() => import('./pages/Register'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
+const StudyGroups = lazy(() => import('./pages/StudyGroups'));
+const VideoPlayer = lazy(() => import('./pages/VideoPlayer'));
+const UserGuide = lazy(() => import('./pages/UserGuide'));
+const WorkedExamples = lazy(() => import('./pages/WorkedExamples'));
 
 export const PAGES = {
     "About": About,

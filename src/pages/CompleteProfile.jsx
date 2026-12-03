@@ -8,43 +8,56 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { useAuth } from '@/lib/AuthContext';
 
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 
 export default function CompleteProfile() {
-  const [user, setUser] = useState(null);
+  const { user, isLoadingAuth, setAuthenticatedUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({ phone_number: '', grade: '', bank_name: '', account_holder: '', account_number: '', account_type: '' });
   const navigate = useNavigate();
 
   useEffect(() => {
-    prince.auth.me().then(u => {
-      setUser(u);
-      const now = new Date();
-      const hasActiveTrial = u?.trial_end_date && new Date(u.trial_end_date) > now;
-      const hasActiveSub = u?.subscription_active && u?.subscription_end_date && new Date(u.subscription_end_date) > now;
-      if (hasActiveTrial || hasActiveSub) {
-        navigate(consumePendingFeatureUrl() || createPageUrl('Home'));
-        return;
-      }
-      const pending = sessionStorage.getItem('pendingRegistration');
-      if (pending) {
-        try {
-          const d = JSON.parse(pending);
-          setFormData(prev => ({ ...prev, phone_number: d.phone_number || '', grade: d.grade || '', bank_name: d.bank_name || '', account_holder: d.account_holder || '', account_number: d.account_number || '', account_type: d.account_type || '' }));
-          sessionStorage.removeItem('pendingRegistration');
-        } catch { /* ignore */ }
-      }
-    }).catch(() => navigate(createPageUrl('Login')));
-  }, []);
+    if (isLoadingAuth) return;
+    if (!user) {
+      navigate(createPageUrl('Login'), { replace: true });
+      return;
+    }
+
+    const now = new Date();
+    const hasActiveTrial = user.trial_end_date && new Date(user.trial_end_date) > now;
+    const hasActiveSub = user.subscription_active && user.subscription_end_date && new Date(user.subscription_end_date) > now;
+    if (hasActiveTrial || hasActiveSub) {
+      navigate(consumePendingFeatureUrl() || createPageUrl('Home'), { replace: true });
+      return;
+    }
+
+    const pending = sessionStorage.getItem('pendingRegistration');
+    if (pending) {
+      try {
+        const details = JSON.parse(pending);
+        setFormData((prev) => ({
+          ...prev,
+          phone_number: details.phone_number || '',
+          grade: details.grade || '',
+          bank_name: details.bank_name || '',
+          account_holder: details.account_holder || '',
+          account_number: details.account_number || '',
+          account_type: details.account_type || '',
+        }));
+        sessionStorage.removeItem('pendingRegistration');
+      } catch { /* Ignore malformed local registration details. */ }
+    }
+  }, [isLoadingAuth, navigate, user]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.grade) { toast.error('Please select your grade'); return; }
     setLoading(true);
     try {
-      await prince.auth.startTrial({
+      const updatedUser = await prince.auth.startTrial({
         phone_number: formData.phone_number,
         grade: formData.grade,
         ...(formData.bank_name && { bank_name: formData.bank_name }),
@@ -52,6 +65,7 @@ export default function CompleteProfile() {
         ...(formData.account_number && { account_number: formData.account_number }),
         ...(formData.account_type && { account_type: formData.account_type }),
       });
+      setAuthenticatedUser(updatedUser);
       toast.success('🎉 Welcome! Your 3-day free trial has started!');
       navigate(consumePendingFeatureUrl() || createPageUrl('Home'));
     } catch (err) {
@@ -60,7 +74,7 @@ export default function CompleteProfile() {
     }
   };
 
-  if (!user) return (
+  if (isLoadingAuth || !user) return (
     <div className="min-h-screen flex items-center justify-center bg-[#080d1a]">
       <div className="w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" />
     </div>

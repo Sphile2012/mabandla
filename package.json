@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server/dev.js",
     "dev:server": "node server/index.js",
-    "dev:all": "start \"API\" node server/index.js && vite",
+    "dev:all": "node server/dev.js",
     "build": "vite build",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",

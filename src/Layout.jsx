@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Home, Grid3X3, Heart, Menu, X, User, LogOut, GraduationCap, Info, CreditCard, MessageCircle, Shield, Download, Moon, Sun, Trophy, BookOpen, RotateCw, MessageSquare, CheckCircle, MessageSquare as ForumIcon, Users, Baby, Award, Flame, PenLine, BarChart3 } from 'lucide-react';
+import { Home, Grid3X3, Heart, Menu, X, User, LogOut, GraduationCap, Info, CreditCard, MessageCircle, Shield, Download, Moon, Sun, Trophy, BookOpen, RotateCw, MessageSquare, CheckCircle, MessageSquare as ForumIcon, Users, Baby, Award, Flame, PenLine, BarChart3, Palette, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import NotificationBell from './components/notifications/NotificationBell';
+import StudyAssistant from '@/components/StudyAssistant';
 import BrandLogo from '@/components/BrandLogo';
 import { useTheme } from 'next-themes';
 import { useAuth } from '@/lib/AuthContext';
@@ -42,10 +43,15 @@ const bottomNavItems = [
 ];
 
 const desktopPrimaryPages = new Set(['Home', 'Categories', 'Practice', 'DailyChallenge']);
+const wallpapers = [
+  { id: 'aurora', label: 'Aurora' },
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'violet', label: 'Violet' },
+];
 
 function checkAccess(user) {
   if (!user) return false;
-  if (user.role === 'admin' || user.role === 'teacher') return true;
+  if (user.role === 'admin') return true;
   const now = new Date();
   if (user.trial_end_date && new Date(user.trial_end_date) > now) return true;
   if (user.subscription_active && user.subscription_end_date && new Date(user.subscription_end_date) > now) return true;
@@ -54,10 +60,15 @@ function checkAccess(user) {
 
 export default function Layout({ children, currentPageName }) {
   const { user, logout, navigateToLogin } = useAuth();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [guestTourActive, setGuestTourActive] = useState(false);
+  const [wallpaper, setWallpaper] = useState(() => {
+    const savedWallpaper = localStorage.getItem('app-wallpaper');
+    return wallpapers.some(({ id }) => id === savedWallpaper) ? savedWallpaper : 'aurora';
+  });
 
   useEffect(() => {
     setGuestTourActive(sessionStorage.getItem('guestTourActive') === 'true');
@@ -70,8 +81,11 @@ export default function Layout({ children, currentPageName }) {
     setGuestTourActive(false);
   }, [user]);
 
+  useEffect(() => {
+    localStorage.setItem('app-wallpaper', wallpaper);
+  }, [wallpaper]);
+
   const isAdmin = user?.role === 'admin';
-  const isTeacher = user?.role === 'teacher';
   const hasAccess = checkAccess(user);
   const trialExpired = Boolean(
     user?.trial_end_date &&
@@ -81,6 +95,10 @@ export default function Layout({ children, currentPageName }) {
   );
 
   const initials = user?.full_name?.split(' ').map(n => n[0]).join('').toUpperCase() || '?';
+  const handleBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate(createPageUrl('Home'));
+  };
 
   if (currentPageName === 'Login') return children;
 
@@ -92,11 +110,14 @@ export default function Layout({ children, currentPageName }) {
     && ['About', 'Categories', 'DailyChallenge', 'Pricing', 'UserGuide'].includes(currentPageName);
 
   return (
-    <div className="app-shell min-h-screen bg-background text-foreground transition-colors">
+    <div className="app-shell min-h-screen bg-background text-foreground transition-colors" data-wallpaper={wallpaper}>
       {showGuestPreviewBanner && (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-violet-950 px-4 py-2 text-center text-sm text-white">
           <span>Guest preview</span>
-          <Link to={createPageUrl('Home')} className="underline underline-offset-2">Back to tour</Link>
+          <Link to={createPageUrl('Home')} className="inline-flex items-center gap-1 underline underline-offset-2">
+            <ArrowLeft className="h-4 w-4" />
+            Back to tour
+          </Link>
           <Link to={createPageUrl('Register')} className="font-semibold text-amber-300 underline underline-offset-2">Start your 3-day free trial</Link>
         </div>
       )}
@@ -113,9 +134,22 @@ export default function Layout({ children, currentPageName }) {
         <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14 sm:h-16">
             {/* Logo */}
-            <Link to={createPageUrl('Home')} className="flex items-center gap-3 group">
-              <BrandLogo className="h-10 w-auto drop-shadow-[0_5px_12px_rgba(37,99,235,0.28)]" />
-            </Link>
+            <div className="flex items-center gap-2">
+              {currentPageName !== 'Home' && (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label="Go back"
+                  title="Go back"
+                  className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+              )}
+              <Link to={createPageUrl('Home')} className="flex items-center gap-3 group">
+                <BrandLogo className="h-10 w-auto drop-shadow-[0_5px_12px_rgba(37,99,235,0.28)]" />
+              </Link>
+            </div>
 
             <nav aria-label="Desktop navigation" className="hidden items-center gap-1 lg:flex">
               {navItems.filter((item) => desktopPrimaryPages.has(item.page)).map((item) => {
@@ -157,7 +191,7 @@ export default function Layout({ children, currentPageName }) {
                       <DropdownMenuItem asChild>
                         <Link to={createPageUrl('AdminUpload')} className="cursor-pointer rounded-xl text-cyan-400">
                           <Shield className="mr-2 h-4 w-4" />
-                          {isAdmin ? 'Admin Panel' : 'Teacher Panel'}
+                          Admin Panel
                         </Link>
                       </DropdownMenuItem>
                     </>
@@ -178,6 +212,34 @@ export default function Layout({ children, currentPageName }) {
                   {resolvedTheme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
                 </button>
               )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
+                    aria-label="Choose page wallpaper"
+                    title="Choose page wallpaper"
+                  >
+                    <Palette className="h-5 w-5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 rounded-xl border border-white/10 bg-slate-900 p-1 text-white shadow-xl">
+                  <p className="px-2 py-1.5 text-xs font-medium text-slate-400">Page wallpaper</p>
+                  {wallpapers.map(({ id, label }) => (
+                    <DropdownMenuItem
+                      key={id}
+                      role="menuitemradio"
+                      aria-checked={wallpaper === id}
+                      onSelect={() => setWallpaper(id)}
+                      className="cursor-pointer rounded-lg text-slate-200 focus:bg-white/10 focus:text-white"
+                    >
+                      <span className={`mr-2 h-3 w-3 rounded-full ${id === 'aurora' ? 'bg-emerald-400' : id === 'ocean' ? 'bg-cyan-400' : 'bg-violet-400'}`} />
+                      {label}
+                      {wallpaper === id && <span className="ml-auto text-violet-300">✓</span>}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
               {user && <NotificationBell user={user} />}
               {user ? (
                 <DropdownMenu>
@@ -196,7 +258,7 @@ export default function Layout({ children, currentPageName }) {
                       <p className="text-xs text-slate-400 mt-0.5">{user.email}</p>
                       {isAdmin && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-cyan-400/15 px-2 py-0.5 text-xs font-medium text-cyan-400">
-                          <Shield className="w-3 h-3" /> {isAdmin ? 'Admin' : 'Teacher'}
+                          <Shield className="w-3 h-3" /> Admin
                         </span>
                       )}
                       {user.subscription_tier && !isAdmin && (
@@ -220,7 +282,7 @@ export default function Layout({ children, currentPageName }) {
                         <Download className="w-4 h-4 mr-2 text-green-400" /> Install App
                       </Link>
                     </DropdownMenuItem>
-                    {(isAdmin || isTeacher) && (
+                    {isAdmin && (
                       <>
                         <DropdownMenuSeparator className="bg-white/10" />
                         <DropdownMenuItem asChild>
@@ -306,9 +368,10 @@ export default function Layout({ children, currentPageName }) {
 
       {/* Main */}
       <main className={`${isCover ? 'min-h-screen' : 'min-h-[calc(100vh-4rem)]'} ${!showPrimaryNavigation || isCover || authPages.includes(currentPageName) ? '' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>{children}</main>
+      <StudyAssistant />
 
       {/* Footer */}
-      <footer className={`app-footer hidden border-t border-white/[0.06] bg-white/[0.02] pb-20 ${user && !isCover ? 'md:block' : ''}`}>
+      <footer className={`app-footer border-t border-white/[0.06] bg-white/[0.02] pb-20 ${isCover || authPages.includes(currentPageName) ? 'hidden' : ''}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-3">
@@ -323,6 +386,12 @@ export default function Layout({ children, currentPageName }) {
             </div>
             <p className="text-xs text-slate-600">� {new Date().getFullYear()} Prince Mabandla</p>
           </div>
+          <p className="mt-6 text-center text-xs text-slate-500">
+            Supported by{' '}
+            <a href="https://nexa-websolutions.com" target="_blank" rel="noreferrer" className="text-violet-400 hover:text-violet-300">
+              nexa-websolutions.com
+            </a>
+          </p>
         </div>
       </footer>
 

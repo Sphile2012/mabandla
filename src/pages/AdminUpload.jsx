@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
@@ -41,6 +41,7 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import AdminStats from '../components/admin/AdminStats';
+import { useAuth } from '@/lib/AuthContext';
 
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
 const tiers = ['Standard', 'Premium'];
@@ -51,9 +52,7 @@ function checkAccess(user) {
 }
 
 export default function AdminUpload() {
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState(null);
+  const { user, isLoadingAuth: authLoading, authError } = useAuth();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -79,23 +78,6 @@ export default function AdminUpload() {
   });
   const [uploading, setUploading] = useState({ video: false, thumbnail: false, notes: false });
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    let active = true;
-    prince.auth.me()
-      .then((currentUser) => {
-        if (active) setUser(currentUser);
-      })
-      .catch((error) => {
-        if (active && error.status !== 401) setAuthError(error);
-      })
-      .finally(() => {
-        if (active) setAuthLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const { data: videos = [], isLoading } = useQuery({
     queryKey: ['admin-videos'],
@@ -552,7 +534,6 @@ export default function AdminUpload() {
                   <div key={account.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p>
-                      <p className="truncate text-sm text-slate-500">{account.email}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         {account.grade && <span>{account.grade}</span>}
                         <Badge variant={account.email_verified ? 'outline' : 'secondary'} className="text-xs">
@@ -565,7 +546,7 @@ export default function AdminUpload() {
                       onValueChange={(role) => updateUserRoleMutation.mutate({ id: account.id, role })}
                       disabled={updateUserRoleMutation.isPending || account.id === user?.id}
                     >
-                      <SelectTrigger className="w-full sm:w-44" aria-label={`Role for ${account.email}`}>
+                      <SelectTrigger className="w-full sm:w-44" aria-label={`Role for ${account.full_name || 'unnamed account'}`}>
                         <SelectValue placeholder="Choose a role" />
                       </SelectTrigger>
                       <SelectContent>

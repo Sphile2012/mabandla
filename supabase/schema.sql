@@ -12,6 +12,12 @@ create table if not exists users (
   email_verified        boolean not null default false,
   email_confirmation_token_hash text,
   email_confirmation_expires timestamptz,
+  password_reset_token_hash text,
+  password_reset_expires timestamptz,
+  security_question_1 text,
+  security_answer_1_hash text,
+  security_question_2 text,
+  security_answer_2_hash text,
   full_name             text,
   phone_number          text,
   grade                 text,
@@ -38,6 +44,12 @@ create table if not exists users (
 alter table users add column if not exists email_verified boolean not null default true;
 alter table users add column if not exists email_confirmation_token_hash text;
 alter table users add column if not exists email_confirmation_expires timestamptz;
+alter table users add column if not exists password_reset_token_hash text;
+alter table users add column if not exists password_reset_expires timestamptz;
+alter table users add column if not exists security_question_1 text;
+alter table users add column if not exists security_answer_1_hash text;
+alter table users add column if not exists security_question_2 text;
+alter table users add column if not exists security_answer_2_hash text;
 
 -- ── Videos ────────────────────────────────────────────────────────────────────
 create table if not exists videos (

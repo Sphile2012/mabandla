@@ -6,17 +6,21 @@ import { Lock, Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { toast } from 'sonner';
 import { getApiBaseUrl, parseJsonBody } from '@/api/client';
+import { setToken } from '@/api/client';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function ResetPassword() {
     const navigate = useNavigate();
     const location = useLocation();
+    const { setAuthenticatedUser } = useAuth();
+    const token = new URLSearchParams(window.location.search).get('token') || '';
     const [otp, setOtp] = useState(['', '', '', '', '', '']);
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [showPass, setShowPass] = useState(false);
-    const [step, setStep] = useState(1); // 1 = OTP, 2 = New Password
+    const [step, setStep] = useState(token ? 2 : 1); // 1 = OTP, 2 = New Password
 
     const urlParams = new URLSearchParams(window.location.search);
     const email = urlParams.get('email') || location.state?.email || '';
@@ -87,18 +91,20 @@ export default function ResetPassword() {
 
         setLoading(true);
         try {
-            const res = await fetch(`${getApiBaseUrl()}/auth/reset-password`, {
+            const endpoint = token ? '/auth/reset-password-link' : '/auth/reset-password';
+            const payload = token
+                ? { token, new_password: newPassword }
+                : { email, otp: otp.join(''), new_password: newPassword };
+            const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    email,
-                    otp: otp.join(''),
-                    new_password: newPassword,
-                }),
+                body: JSON.stringify(payload),
             });
             const data = await parseJsonBody(res);
             if (!res.ok) throw new Error(data.error || 'Password reset failed');
 
+            setToken(null);
+            setAuthenticatedUser(null);
             toast.success('Password reset successfully!');
             setTimeout(() => navigate(createPageUrl('Login')), 1500);
         } catch (err) {
@@ -108,15 +114,15 @@ export default function ResetPassword() {
         }
     };
 
-    if (!email) {
+    if (!email && !token) {
         return (
             <main className="flex min-h-screen items-center justify-center bg-white px-6 py-10">
                 <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-lg">
                     <BrandLogo className="mx-auto mb-5 h-14 sm:h-16 w-auto max-w-full" />
                     <h1 className="text-2xl font-bold text-slate-900">Reset your password</h1>
-                    <p className="mt-3 text-sm leading-6 text-slate-600">Start with your email address so we can send you a reset code.</p>
+                    <p className="mt-3 text-sm leading-6 text-slate-600">Start with your email address to receive a secure reset link.</p>
                     <Link to={createPageUrl('ForgotPassword')} className="mt-6 inline-flex rounded-xl bg-[#16377a] px-5 py-3 font-semibold text-white hover:bg-[#0b2456]">
-                        Request a reset code
+                        Request password reset
                     </Link>
                 </section>
             </main>
@@ -190,6 +196,7 @@ export default function ResetPassword() {
                                         className="w-full h-12 rounded-xl border border-slate-300 bg-white px-3.5 py-2 pl-10 pr-10 text-sm text-slate-900 focus:border-violet-500 focus:ring-2 focus:ring-violet-200 outline-none transition-all"
                                         required
                                         minLength={8}
+                                        maxLength={128}
                                     />
                                     <button
                                         type="button"
@@ -213,6 +220,7 @@ export default function ResetPassword() {
                                         className="w-full h-12 rounded-xl border border-slate-300 bg-white px-3.5 py-2 pl-10 text-sm text-slate-900 focus:border-violet-500 focus:ring-2 focus:ring-violet-200 outline-none transition-all"
                                         required
                                         minLength={8}
+                                        maxLength={128}
                                     />
                                 </div>
                             </div>

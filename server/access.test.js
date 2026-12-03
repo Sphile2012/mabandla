@@ -5,6 +5,11 @@ import { canWatchVideo } from '../src/lib/access.js';
 const future = '2099-01-01T00:00:00.000Z';
 
 describe('lesson access by selected grade and plan', () => {
+  it('requires teachers to have an active plan, while administrators bypass plan checks', () => {
+    assert.equal(canWatchVideo({ role: 'teacher' }, { grade: 'Grade 10', tier: 'Standard' }), false);
+    assert.equal(canWatchVideo({ role: 'admin' }, { grade: 'Grade 10', tier: 'Premium' }), true);
+  });
+
   it('limits a trial to Standard lessons in the grade selected for the trial', () => {
     const trialUser = {
       role: 'student',

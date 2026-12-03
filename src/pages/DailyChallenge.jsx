@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, CircleHelp, Flame, LoaderCircle, LockKeyhole, Sparkles } from 'lucide-react';
@@ -6,17 +6,14 @@ import { prince } from '@/api/princeClient';
 import { createPageUrl } from '@/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/lib/AuthContext';
 
 const challengeQueryKey = ['daily-challenge'];
 
 export default function DailyChallenge() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const [answer, setAnswer] = useState('');
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const {
     data,

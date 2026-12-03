@@ -7,10 +7,11 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { getUserBadges, getXPToNextLevel } from '@/lib/gamification';
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/lib/AuthContext';
 
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
@@ -30,11 +31,10 @@ function Section({ sectionRef = null, icon, title, desc, children }) {
 }
 
 export default function Profile() {
-  const [user, setUser] = useState(null);
+  const { user, setAuthenticatedUser, logout } = useAuth();
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
   const bankingRef = useRef(null);
-  const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
     full_name: '', phone_number: '', grade: '',
@@ -45,19 +45,17 @@ export default function Profile() {
     if (window.location.hash === '#banking') {
       setTimeout(() => bankingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
     }
-    prince.auth.me().then(u => {
-      setUser(u);
-      setFormData({
-        full_name: u.full_name || '',
-        phone_number: u.phone_number || '',
-        grade: u.grade || '',
-        bank_name: u.bank_name || '',
-        account_holder: u.account_holder || '',
-        account_number: u.account_number || '',
-        account_type: u.account_type || '',
-      });
-    }).catch(() => navigate(createPageUrl('Login')));
-  }, []);
+    if (!user) return;
+    setFormData({
+      full_name: user.full_name || '',
+      phone_number: user.phone_number || '',
+      grade: user.grade || '',
+      bank_name: user.bank_name || '',
+      account_holder: user.account_holder || '',
+      account_number: user.account_number || '',
+      account_type: user.account_type || '',
+    });
+  }, [user]);
 
   const set = field => e => setFormData(p => ({ ...p, [field]: e.target.value }));
   const setS = field => v => setFormData(p => ({ ...p, [field]: v }));
@@ -67,9 +65,8 @@ export default function Profile() {
     if (!formData.full_name.trim()) { toast.error('Full name is required'); return; }
     setLoading(true); setSaved(false);
     try {
-      await prince.auth.updateMe(formData);
-      const updated = await prince.auth.me();
-      setUser(updated);
+      const updated = await prince.auth.updateMe(formData);
+      setAuthenticatedUser(updated);
       setSaved(true);
       toast.success('Profile updated!');
       setTimeout(() => setSaved(false), 3000);
@@ -81,7 +78,7 @@ export default function Profile() {
   };
 
   const handleLogout = () => {
-    prince.auth.logout('/');
+    logout('/');
   };
 
   const { data: badges = [] } = useQuery({

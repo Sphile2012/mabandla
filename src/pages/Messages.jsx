@@ -9,19 +9,15 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Messages() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { user, isLoadingAuth: loading } = useAuth();
   const [selectedUser, setSelectedUser] = useState(null);
   const [newMessage, setNewMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const messagesEndRef = useRef(null);
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null)).finally(() => setLoading(false));
-  }, []);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {

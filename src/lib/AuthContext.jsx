@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useRef } from 'react';
 import { prince } from '@/api/princeClient';
 
 const AuthContext = createContext();
@@ -12,15 +12,15 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(false);
   const [authError, setAuthError] = useState(null);
   const [appPublicSettings, setAppPublicSettings] = useState({});
-  const [lastActivity, setLastActivity] = useState(Date.now());
+  const lastActivity = useRef(Date.now());
 
   useEffect(() => {
     checkAppState();
-    setupActivityTracker();
+    return setupActivityTracker();
   }, []);
 
   const setupActivityTracker = () => {
-    const updateActivity = () => setLastActivity(Date.now());
+    const updateActivity = () => { lastActivity.current = Date.now(); };
 
     // Track user activity
     window.addEventListener('mousemove', updateActivity);
@@ -41,13 +41,13 @@ export const AuthProvider = ({ children }) => {
 
     const checkSession = setInterval(() => {
       const now = Date.now();
-      if (now - lastActivity > SESSION_TIMEOUT) {
+      if (now - lastActivity.current > SESSION_TIMEOUT) {
         logout();
       }
     }, 60000); // Check every minute
 
     return () => clearInterval(checkSession);
-  }, [isAuthenticated, lastActivity]);
+  }, [isAuthenticated]);
 
   const checkAppState = async () => {
     try {
@@ -57,7 +57,7 @@ export const AuthProvider = ({ children }) => {
       const currentUser = await prince.auth.me();
       setUser(currentUser);
       setIsAuthenticated(Boolean(currentUser));
-      if (currentUser) setLastActivity(Date.now());
+      if (currentUser) lastActivity.current = Date.now();
       return currentUser;
     } catch (error) {
       setUser(null);
@@ -73,12 +73,12 @@ export const AuthProvider = ({ children }) => {
     setUser(currentUser || null);
     setIsAuthenticated(Boolean(currentUser));
     setAuthError(null);
-    if (currentUser) setLastActivity(Date.now());
+    if (currentUser) lastActivity.current = Date.now();
   };
 
   const logout = (redirectUrl = window.location.href) => {
     setAuthenticatedUser(null);
-    setLastActivity(0);
+    lastActivity.current = 0;
     prince.auth.logout(redirectUrl);
   };
 

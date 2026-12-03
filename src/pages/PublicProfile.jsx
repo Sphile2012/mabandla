@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Trophy, Flame, Award, Star, Lock, Calendar, GraduationCap, Shield, TrendingUp } from 'lucide-react';
 import { prince } from '@/api/princeClient';
 import { useQuery } from '@tanstack/react-query';
@@ -21,16 +20,6 @@ const BADGE_ICONS = {
 
 export default function PublicProfile() {
   const { email } = useParams();
-  const navigate = useNavigate();
-  const [currentUser, setCurrentUser] = useState(null);
-  const [isOwnProfile, setIsOwnProfile] = useState(false);
-
-  useEffect(() => {
-    prince.auth.me().then(user => {
-      setCurrentUser(user);
-      setIsOwnProfile(user?.email === decodeURIComponent(email));
-    }).catch(() => setCurrentUser(null));
-  }, [email]);
 
   const { data: profileUser, isLoading } = useQuery({
     queryKey: ['user-profile', email],

@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { setToken } from '@/api/client';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { useAuth } from '@/lib/AuthContext';
+import { SECURITY_QUESTIONS } from '@/lib/securityQuestions';
 
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 
@@ -39,6 +40,10 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [securityQuestions, setSecurityQuestions] = useState([
+    { question: '', answer: '' },
+    { question: '', answer: '' },
+  ]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [loadingGoogle, setLoadingGoogle] = useState(false);
@@ -63,7 +68,7 @@ export default function Register() {
       const response = await fetch(`${baseUrl}/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential }),
+        body: JSON.stringify({ credential, security_questions: securityQuestions }),
       });
       const data = await response.json();
       if (data.confirmationRequired || data.code === 'CONFIRMATION_DELIVERY_FAILED') {
@@ -86,6 +91,11 @@ export default function Register() {
 
   const set = (field) => (e) => setFormData(prev => ({ ...prev, [field]: e.target.value }));
   const setSelect = (field) => (value) => setFormData(prev => ({ ...prev, [field]: value }));
+  const updateSecurityQuestion = (index, key, value) => {
+    setSecurityQuestions((questions) => questions.map((question, currentIndex) => (
+      currentIndex === index ? { ...question, [key]: value } : question
+    )));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -99,6 +109,11 @@ export default function Register() {
       setError('Passwords do not match.');
       return;
     }
+    if (securityQuestions.some(({ question, answer }) => !question || answer.trim().length < 3)
+      || securityQuestions[0].question === securityQuestions[1].question) {
+      setError('Choose two different security questions and provide an answer of at least 3 characters for each.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -110,6 +125,7 @@ export default function Register() {
           full_name: formData.full_name,
           email: formData.email || null,
           password: formData.password,
+          security_questions: securityQuestions,
         }),
       });
 
@@ -272,6 +288,50 @@ export default function Register() {
                 </button>
               </div>
             </div>
+
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-800">Security questions *</h2>
+                <p className="mt-1 text-xs text-slate-600">Choose two different questions and use answers that other people cannot easily guess. Answers are stored as hashes.</p>
+              </div>
+              {securityQuestions.map((securityQuestion, index) => (
+                <div key={index} className="space-y-2">
+                  <Label htmlFor={`security-question-${index}`} className="text-sm font-medium text-slate-700">
+                    Question {index + 1}
+                  </Label>
+                  <Select
+                    value={securityQuestion.question}
+                    onValueChange={(value) => updateSecurityQuestion(index, 'question', value)}
+                  >
+                    <SelectTrigger id={`security-question-${index}`} className="bg-white">
+                      <SelectValue placeholder="Choose a question" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SECURITY_QUESTIONS.map(({ id, label }) => (
+                        <SelectItem
+                          key={id}
+                          value={id}
+                          disabled={securityQuestions.some((item, currentIndex) => currentIndex !== index && item.question === id)}
+                        >
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    type="text"
+                    value={securityQuestion.answer}
+                    onChange={(event) => updateSecurityQuestion(index, 'answer', event.target.value)}
+                    placeholder="Your private answer"
+                    minLength={3}
+                    maxLength={100}
+                    autoComplete="off"
+                    required
+                    className="border-slate-300 bg-white"
+                  />
+                </div>
+              ))}
+            </section>
 
             {/* Phone */}
             <div>

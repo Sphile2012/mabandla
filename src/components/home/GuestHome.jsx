@@ -1,11 +1,28 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPageUrl } from '@/utils';
-import Crest3D from './Crest3D';
+import BrandLogo from '@/components/BrandLogo';
+
+const Crest3D = lazy(() => import('./Crest3D'));
 
 export default function GuestHome() {
   const navigate = useNavigate();
   const [guestTourActive, setGuestTourActive] = useState(() => sessionStorage.getItem('guestTourActive') === 'true');
+  const [loadCrest, setLoadCrest] = useState(false);
+
+  useEffect(() => {
+    let idleCallback;
+    let timeout;
+    if ('requestIdleCallback' in window) {
+      idleCallback = window.requestIdleCallback(() => setLoadCrest(true), { timeout: 2500 });
+    } else {
+      timeout = window.setTimeout(() => setLoadCrest(true), 1200);
+    }
+    return () => {
+      if (idleCallback) window.cancelIdleCallback(idleCallback);
+      if (timeout) window.clearTimeout(timeout);
+    };
+  }, []);
 
   const continueAsGuest = () => {
     sessionStorage.setItem('guestTourActive', 'true');
@@ -22,7 +39,15 @@ export default function GuestHome() {
 
       <div className="relative mx-auto grid w-full max-w-[1120px] grid-cols-1 items-center gap-y-2 lg:grid-cols-2 lg:gap-x-14">
         <section className="order-1 mx-auto w-full max-w-[560px] lg:order-2" aria-label="Interactive academy crest">
-          <Crest3D />
+          {loadCrest ? (
+            <Suspense fallback={<div className="aspect-square" aria-hidden="true" />}>
+              <Crest3D />
+            </Suspense>
+          ) : (
+            <div className="flex aspect-square items-center justify-center" aria-hidden="true">
+              <BrandLogo className="h-3/4 w-3/4 opacity-80" />
+            </div>
+          )}
         </section>
 
         <section className="order-2 min-w-0 text-center lg:order-1 lg:text-left">

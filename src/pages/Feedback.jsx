@@ -7,9 +7,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { prince } from '@/api/princeClient';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Feedback() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
@@ -17,10 +18,6 @@ export default function Feedback() {
     subject: '',
     message: '',
   });
-
-  useState(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

@@ -17,9 +17,18 @@ describe('matchesLessonSearch', () => {
     assert.equal(matchesLessonSearch(lesson, 'factorisation calculus'), false);
   });
 
-  it('filters by the lesson upload date and accepts the API date alias', () => {
-    assert.equal(matchesLessonSearch(lesson, '', '2026-03-14'), true);
-    assert.equal(matchesLessonSearch(lesson, '', '2026-03-15'), false);
-    assert.equal(matchesLessonSearch({ ...lesson, created_date: '2026-03-15' }, '', '2026-03-15'), true);
+  it('filters inclusively by an upload-date range and accepts the API date alias', () => {
+    assert.equal(matchesLessonSearch(lesson, '', { from: '2026-03-14', to: '2026-03-14' }), true);
+    assert.equal(matchesLessonSearch(lesson, '', { from: '2026-03-15', to: '2026-03-20' }), false);
+    assert.equal(matchesLessonSearch(lesson, '', { from: '2026-03-01', to: '2026-03-20' }), true);
+    assert.equal(matchesLessonSearch({ ...lesson, created_date: '2026-03-15' }, '', {
+      from: '2026-03-15',
+      to: '2026-03-15',
+    }), true);
+  });
+
+  it('supports an open-ended start or end date', () => {
+    assert.equal(matchesLessonSearch(lesson, '', { from: '2026-03-15' }), false);
+    assert.equal(matchesLessonSearch(lesson, '', { to: '2026-03-15' }), true);
   });
 });

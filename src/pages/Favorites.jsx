@@ -1,4 +1,3 @@
-import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -6,30 +5,11 @@ import { ArrowRight, BookOpen, Clock, Eye, Heart, Play } from 'lucide-react';
 import { prince } from '@/api/princeClient';
 import { createPageUrl } from '@/utils';
 import { getLessonLoadErrorMessage } from '@/lib/lessonErrors';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Favorites() {
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const { user, isLoadingAuth: authLoading } = useAuth();
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    let active = true;
-
-    prince.auth.me()
-      .then((currentUser) => {
-        if (active) setUser(currentUser);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const {
     data: favorites = [],

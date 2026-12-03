@@ -8,13 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { MessageCircle, HelpCircle, Send, Reply } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 
 function CommentItem({ comment, user, onReply }) {
   const initials = comment.author_name
     ?.split(' ')
     .map(n => n[0])
     .join('')
-    .toUpperCase() || '?';
+    .toUpperCase() || 'S';
 
   return (
     <motion.div
@@ -30,7 +31,7 @@ function CommentItem({ comment, user, onReply }) {
       
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-medium text-slate-800">{comment.author_name}</span>
+          <span className="font-medium text-slate-800">{comment.author_name || 'Student'}</span>
           {comment.is_question && (
             <Badge variant="outline" className="text-xs border-amber-300 text-amber-600 bg-amber-50">
               <HelpCircle className="w-3 h-3 mr-1" />
@@ -72,6 +73,7 @@ export default function CommentSection({ videoId, comments, user }) {
       setIsQuestion(false);
       setReplyTo(null);
     },
+    onError: (error) => toast.error(error.message || 'Could not post your comment. Please try again.'),
   });
 
   const handleSubmit = (e) => {
@@ -105,7 +107,7 @@ export default function CommentSection({ videoId, comments, user }) {
           {replyTo && (
             <div className="flex items-center gap-2 mb-2 text-sm text-slate-500">
               <Reply className="w-4 h-4" />
-              Replying to {replyTo.author_name}
+              Replying to {replyTo.author_name || 'Student'}
               <button
                 type="button"
                 onClick={() => setReplyTo(null)}

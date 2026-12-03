@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { RotateCw, Check, X, BookOpen, Plus, Trash2, Edit2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,6 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { prince } from '@/api/princeClient';
 
 const DEFAULT_FLASHCARDS = {
   'Algebra': [
@@ -57,7 +56,6 @@ function calculateNextReview(interval, easeFactor, quality) {
 }
 
 export default function Flashcards() {
-  const [user, setUser] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState('Algebra');
   const [currentCard, setCurrentCard] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -66,10 +64,6 @@ export default function Flashcards() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCard, setEditingCard] = useState(null);
   const [formData, setFormData] = useState({ front: '', back: '', topic: 'Algebra' });
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const handleFlip = () => {
     setFlipped(!flipped);
@@ -229,22 +223,24 @@ export default function Flashcards() {
               >
                 {/* Front */}
                 <div
-                  className="absolute inset-0 backface-hidden rounded-2xl p-8 flex items-center justify-center bg-[linear-gradient(135deg,rgba(124,58,237,0.2),rgba(37,99,235,0.2))] border border-[rgba(124,58,237,0.3)]"
+                  className="absolute inset-0 rounded-2xl p-8 flex items-center justify-center bg-[linear-gradient(135deg,rgba(124,58,237,0.2),rgba(37,99,235,0.2))] border border-[rgba(124,58,237,0.3)]"
+                  style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
                 >
                   <div className="text-center">
                     <p className="text-sm text-violet-300 mb-4">Question</p>
-                    <p className="text-2xl font-bold text-white">{currentCardData.front}</p>
+                    <p className="break-words text-xl font-bold leading-relaxed text-white sm:text-2xl">{currentCardData.front}</p>
                     <p className="text-sm text-slate-400 mt-6">Click to reveal answer</p>
                   </div>
                 </div>
 
                 {/* Back */}
                 <div
-                  className="absolute inset-0 backface-hidden rounded-2xl p-8 flex items-center justify-center bg-[linear-gradient(135deg,rgba(16,185,129,0.2),rgba(6,182,212,0.2))] border border-[rgba(16,185,129,0.3)] [transform:rotateY(180deg)]"
+                  className="absolute inset-0 rounded-2xl p-8 flex items-center justify-center bg-[linear-gradient(135deg,rgba(16,185,129,0.2),rgba(6,182,212,0.2))] border border-[rgba(16,185,129,0.3)] [transform:rotateY(180deg)]"
+                  style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
                 >
                   <div className="text-center">
                     <p className="text-sm text-emerald-300 mb-4">Answer</p>
-                    <p className="text-2xl font-bold text-white">{currentCardData.back}</p>
+                    <p className="break-words text-xl font-bold leading-relaxed text-white sm:text-2xl">{currentCardData.back}</p>
                   </div>
                 </div>
               </motion.div>

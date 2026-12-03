@@ -15,3 +15,15 @@ export function redactStudyGroupRecord(entity, row, user) {
 
   return row;
 }
+
+export function redactCommentRecord(entity, row) {
+  if (entity !== 'Comment' || !row) return row;
+  const { author_email, ...safeRow } = row;
+  return safeRow;
+}
+
+export function canReadUserRecord(requester, record) {
+  return Boolean(requester && record && (
+    requester.role === 'admin' || requester.id === record.id
+  ));
+}

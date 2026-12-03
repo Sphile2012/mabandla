@@ -1,20 +1,12 @@
-import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/lib/AuthContext';
 import LearnerHome from '../components/home/LearnerHome';
 import GuestHome from '../components/home/GuestHome';
 
 export default function Home() {
-  const [user, setUser] = useState(null);
-  const [authChecked, setAuthChecked] = useState(false);
+  const { user, isLoadingAuth } = useAuth();
   const queryClient = useQueryClient();
-
-  useEffect(() => {
-    prince.auth.me()
-      .then(setUser)
-      .catch(() => setUser(null))
-      .finally(() => setAuthChecked(true));
-  }, []);
 
   const { data: videos = [] } = useQuery({
     queryKey: ['videos'],
@@ -42,7 +34,7 @@ export default function Home() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['favorites'] }),
   });
 
-  if (!authChecked) return <div className="min-h-[60vh]" aria-busy="true" />;
+  if (isLoadingAuth) return <div className="min-h-[60vh]" aria-busy="true" />;
 
   if (user) {
     return (

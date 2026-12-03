@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Search, Grid, List, X, BookOpen, SlidersHorizontal, ArrowUpDown, Clock, Eye, CalendarDays } from 'lucide-react';
+import { format, isValid, parseISO } from 'date-fns';
+import { Search, Grid, List, X, BookOpen, SlidersHorizontal, ArrowUpDown, Clock, Eye } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -23,10 +24,19 @@ export default function Categories() {
   const initialParams = new URLSearchParams(window.location.search);
   const initialGrade = initialParams.get('grade');
   const initialDate = initialParams.get('date');
+  const isDateParam = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && isValid(parseISO(value));
+  const initialDateFrom = initialParams.get('from');
+  const initialDateTo = initialParams.get('to');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchInput, setSearchInput] = useState('');
   const [selectedGrade, setSelectedGrade] = useState(grades.includes(initialGrade) ? initialGrade : null);
   const [selectedTopic, setSelectedTopic] = useState(initialParams.get('topic') || null);
-  const [selectedDate, setSelectedDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initialDate || '') ? initialDate : '');
+  const [selectedDateFrom, setSelectedDateFrom] = useState(
+    isDateParam(initialDateFrom) ? initialDateFrom : isDateParam(initialDate) ? initialDate : '',
+  );
+  const [selectedDateTo, setSelectedDateTo] = useState(
+    isDateParam(initialDateTo) ? initialDateTo : isDateParam(initialDate) ? initialDate : '',
+  );
   const [selectedTier, setSelectedTier] = useState(null);
   const [viewMode, setViewMode] = useState('grid');
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
@@ -64,7 +74,10 @@ export default function Categories() {
   });
 
   const filteredVideos = videos.filter(video => {
-    const matchesSearch = matchesLessonSearch(video, searchQuery, selectedDate);
+    const matchesSearch = matchesLessonSearch(video, searchQuery, {
+      from: selectedDateFrom,
+      to: selectedDateTo,
+    });
     const matchesGrade = !selectedGrade || video.grade === selectedGrade;
     const matchesTopic = !selectedTopic || video.topic === selectedTopic;
     const matchesTier = !selectedTier || video.tier === selectedTier;
@@ -104,8 +117,15 @@ export default function Categories() {
   )];
 
   const myGrade = user?.grade && grades.includes(user.grade) ? user.grade : null;
-  const clearAll = () => { setSelectedGrade(myGrade); setSelectedTopic(null); setSelectedTier(null); setSearchQuery(''); setSelectedDate(''); setMaxDuration(60); setMinViews(0); };
-  const hasFilters = (selectedGrade && selectedGrade !== myGrade) || selectedTopic || selectedTier || searchQuery || selectedDate || maxDuration !== 60 || minViews > 0;
+  const clearDateRange = () => { setSelectedDateFrom(''); setSelectedDateTo(''); };
+  const cancelSearch = () => { setSearchInput(''); setSearchQuery(''); };
+  const handleSearch = (event) => {
+    event.preventDefault();
+    setSearchQuery(searchInput.trim());
+  };
+  const clearAll = () => { setSelectedGrade(myGrade); setSelectedTopic(null); setSelectedTier(null); cancelSearch(); clearDateRange(); setMaxDuration(60); setMinViews(0); };
+  const hasDateRange = selectedDateFrom || selectedDateTo;
+  const hasFilters = (selectedGrade && selectedGrade !== myGrade) || selectedTopic || selectedTier || searchQuery || hasDateRange || maxDuration !== 60 || minViews > 0;
 
   return (
     <div className="min-h-screen bg-[#080d1a]">
@@ -113,33 +133,57 @@ export default function Categories() {
       <div className="sticky top-16 z-20 border-b border-white/8 bg-[rgba(8,13,26,0.95)] backdrop-blur-[20px]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           {/* Search + view toggle + filters */}
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
-            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-              <Input
-                placeholder="Search lessons, topics..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 h-10 bg-white/5 border-white/10 text-white placeholder:text-slate-500 focus-visible:border-violet-500/60"
-              />
-              {searchQuery && (
-                <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white">
-                  <X className="w-4 h-4" />
-                </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <form onSubmit={handleSearch} className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-[360px]">
+              <div className="relative min-w-0 flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                <Input
+                  placeholder="Search lessons, topics..."
+                  aria-label="Search lessons"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  className="h-10 bg-white/5 pl-10 text-slate-700 placeholder:text-slate-500 focus-visible:border-violet-500/60 dark:text-white"
+                />
+              </div>
+              <Button type="submit" className="h-10 shrink-0">Search</Button>
+              {(searchInput || searchQuery) && (
+                <Button type="button" variant="outline" onClick={cancelSearch} className="h-10 shrink-0 border-white/10 text-slate-600 dark:text-slate-300">
+                  Cancel
+                </Button>
               )}
-            </div>
-            <div className="relative w-full shrink-0 sm:w-[170px]">
-              <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            </form>
+            <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+              <label className="text-xs text-slate-400" htmlFor="lesson-date-from">From</label>
               <Input
+                id="lesson-date-from"
                 type="date"
-                aria-label="Filter by lesson upload date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-10 border-white/10 bg-white/5 pl-10 text-white [color-scheme:dark]"
+                aria-label="Upload date from"
+                value={selectedDateFrom}
+                max={selectedDateTo || undefined}
+                onChange={(event) => {
+                  const date = event.target.value;
+                  setSelectedDateFrom(date);
+                  if (date && selectedDateTo && date > selectedDateTo) setSelectedDateTo('');
+                }}
+                className="h-10 w-[145px] cursor-pointer border-white/10 bg-white/5 px-2 text-white [color-scheme:dark]"
+              />
+              <label className="text-xs text-slate-400" htmlFor="lesson-date-to">To</label>
+              <Input
+                id="lesson-date-to"
+                type="date"
+                aria-label="Upload date to"
+                value={selectedDateTo}
+                min={selectedDateFrom || undefined}
+                onChange={(event) => {
+                  const date = event.target.value;
+                  setSelectedDateTo(date);
+                  if (date && selectedDateFrom && date < selectedDateFrom) setSelectedDateFrom('');
+                }}
+                className="h-10 w-[145px] cursor-pointer border-white/10 bg-white/5 px-2 text-white [color-scheme:dark]"
               />
             </div>
             <Select value={sortBy} onValueChange={setSortBy}>
-              <SelectTrigger className="h-10 w-[140px] border-white/10 bg-white/5 text-white">
+              <SelectTrigger className="h-10 w-[140px] border-white/10 bg-white/5 text-slate-700 dark:text-white">
                 <ArrowUpDown className="w-4 h-4 mr-2" />
                 <SelectValue />
               </SelectTrigger>
@@ -207,7 +251,7 @@ export default function Categories() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Grade cards when no filter */}
-        {!selectedGrade && !searchQuery && !selectedDate && !selectedTier && (
+        {!selectedGrade && !searchQuery && !hasDateRange && !selectedTier && (
           <div className="mb-12">
             <h2 className="text-xl font-bold text-white mb-6">Browse by Grade</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -225,8 +269,13 @@ export default function Categories() {
             {selectedGrade && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-violet-500/20 text-violet-300 border border-violet-500/30">{selectedGrade} <button onClick={() => { setSelectedGrade(null); setSelectedTopic(null); }}><X className="w-3 h-3" /></button></span>}
             {selectedTopic && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">{selectedTopic} <button onClick={() => setSelectedTopic(null)}><X className="w-3 h-3" /></button></span>}
             {selectedTier && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-amber-500/20 text-amber-300 border border-amber-500/30">{selectedTier} <button onClick={() => setSelectedTier(null)}><X className="w-3 h-3" /></button></span>}
-            {searchQuery && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">"{searchQuery}" <button onClick={() => setSearchQuery('')}><X className="w-3 h-3" /></button></span>}
-            {selectedDate && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">Uploaded {selectedDate} <button onClick={() => setSelectedDate('')} aria-label="Clear upload date filter"><X className="w-3 h-3" /></button></span>}
+            {searchQuery && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">"{searchQuery}" <button onClick={cancelSearch} aria-label="Cancel lesson search"><X className="w-3 h-3" /></button></span>}
+            {hasDateRange && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">
+                Uploaded {selectedDateFrom ? format(parseISO(selectedDateFrom), 'MMM d, yyyy') : 'any date'} to {selectedDateTo ? format(parseISO(selectedDateTo), 'MMM d, yyyy') : 'any date'}
+                <button onClick={clearDateRange} aria-label="Clear upload date range"><X className="w-3 h-3" /></button>
+              </span>
+            )}
             <button onClick={clearAll} className="text-xs text-slate-500 hover:text-white underline">Clear all</button>
           </div>
         )}
@@ -234,7 +283,7 @@ export default function Categories() {
         {/* Results count */}
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-bold text-white">
-            {selectedGrade ? `${selectedGrade}${selectedTopic ? ` · ${selectedTopic}` : ''}` : searchQuery ? `Results for "${searchQuery}"` : selectedDate ? `Lessons uploaded ${selectedDate}` : 'All Lessons'}
+            {selectedGrade ? `${selectedGrade}${selectedTopic ? ` · ${selectedTopic}` : ''}` : searchQuery ? `Results for "${searchQuery}"` : hasDateRange ? 'Lessons by upload date' : 'All Lessons'}
           </h2>
           <span className="text-sm text-slate-500">
             {videosPending || videosFailed ? '' : `${filteredVideos.length} ${filteredVideos.length === 1 ? 'lesson' : 'lessons'}`}

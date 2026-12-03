@@ -5,19 +5,18 @@
  *   Trial    — 3-day free trial, Standard videos only
  *   Standard — R100/month, Standard videos only
  *   Premium  — R150/month, all videos (Standard + Premium)
- *   admin / teacher — full access to everything
+ *   admin — full access to everything
  */
 
-/** Returns true if the user is an admin or teacher */
-export function isAdminOrTeacher(user) {
-  if (!user) return false;
-  return user.role === 'admin' || user.role === 'teacher';
+/** Administrators bypass subscription checks; staff roles do not. */
+export function isAdmin(user) {
+  return user?.role === 'admin';
 }
 
 /** Returns true if the user has any active access (trial or paid) */
 export function hasActiveAccess(user) {
   if (!user) return false;
-  if (isAdminOrTeacher(user)) return true;
+  if (isAdmin(user)) return true;
   const now = new Date();
   if (user.trial_end_date && new Date(user.trial_end_date) > now) return true;
   if (
@@ -32,7 +31,7 @@ export function hasActiveAccess(user) {
 /** Returns true if the user can watch a specific video */
 export function canWatchVideo(user, video) {
   if (!user || !video) return false;
-  if (isAdminOrTeacher(user)) return true;
+  if (isAdmin(user)) return true;
 
   const now = new Date();
   const videoTier = video.tier || 'Standard';
@@ -87,7 +86,7 @@ export function accessDeniedReason(user, video) {
 /** Returns the user's current plan label */
 export function getPlanLabel(user) {
   if (!user) return null;
-  if (isAdminOrTeacher(user)) return 'Admin';
+  if (isAdmin(user)) return 'Admin';
   const now = new Date();
   if (user.trial_end_date && new Date(user.trial_end_date) > now) return 'Free Trial';
   if (user.subscription_active && user.subscription_tier && user.subscription_tier !== 'Trial') {

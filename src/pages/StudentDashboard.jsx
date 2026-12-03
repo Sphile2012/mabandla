@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { createPageUrl } from '@/utils';
 import { getRecommendedVideos } from '@/lib/recommendations';
+import { useAuth } from '@/lib/AuthContext';
 
 const TOPICS_ORDER = [
   'Algebra', 'Number Patterns', 'Functions', 'Finance',
@@ -22,12 +23,7 @@ const TOPICS_ORDER = [
 ];
 
 export default function StudentDashboard() {
-  const [user, setUser] = useState(null);
-  const [loadingUser, setLoadingUser] = useState(true);
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null)).finally(() => setLoadingUser(false));
-  }, []);
+  const { user, isLoadingAuth: loadingUser } = useAuth();
 
   const { data: videos = [] } = useQuery({
     queryKey: ['dashboard-videos', user?.grade],

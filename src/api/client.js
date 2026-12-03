@@ -83,6 +83,7 @@ const auth = {
   },
   updateMe: (data) => request('PATCH', '/auth/me', data),
   startTrial: (data) => request('POST', '/auth/start-trial', data),
+  changePassword: (data) => request('POST', '/auth/change-password', data),
   logout: (redirectUrl) => {
     setToken(null);
     sessionStorage.removeItem('guestTourActive');
@@ -101,6 +102,7 @@ const functions = {
   invoke: (name, payload) => request('POST', '/functions/' + name, payload),
   dailyChallenge: () => request('GET', '/functions/dailyChallenge'),
   submitDailyChallengeAnswer: (answer) => request('POST', '/functions/dailyChallenge/submit', { answer }),
+  chatAssistant: (messages) => request('POST', '/functions/chatAssistant', { messages }),
 };
 
 const admin = {

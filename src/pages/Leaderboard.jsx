@@ -1,17 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { prince } from '@/api/princeClient';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Trophy, Medal, Flame, Crown } from 'lucide-react';
 import { getLeaderboard } from '@/lib/gamification';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Leaderboard() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const [timeFilter, setTimeFilter] = useState('all'); // all, week, month
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const { data: leaderboard = [], isLoading } = useQuery({
     queryKey: ['leaderboard', timeFilter],
@@ -81,7 +77,7 @@ export default function Leaderboard() {
                 </div>
                 <div>
                   <p className="text-white font-semibold">Your Rank</p>
-                  <p className="text-slate-300 text-sm">{user.name || user.email}</p>
+                  <p className="text-slate-300 text-sm">{user.name || 'You'}</p>
                 </div>
               </div>
               <div className="flex items-center gap-6">
@@ -121,9 +117,9 @@ export default function Leaderboard() {
                   {getRankIcon(rank)}
                 </div>
                 <div className="w-16 h-16 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center mb-3 text-white text-xl font-bold">
-                  {data.name?.charAt(0) || data.email?.charAt(0)}
+                  {data.name?.trim().charAt(0) || 'S'}
                 </div>
-                <p className="text-white font-semibold text-center mb-1">{data.name || data.email}</p>
+                <p className="text-white font-semibold text-center mb-1">{data.name || 'Student'}</p>
                 <p className="text-violet-300 text-sm mb-3">Level {data.level}</p>
                 <div className="flex items-center gap-4 text-sm">
                   <span className="text-yellow-400 font-bold">{data.xp} XP</span>
@@ -164,10 +160,10 @@ export default function Leaderboard() {
                       {getRankIcon(rank)}
                     </div>
                     <div className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-white font-bold">
-                      {student.name?.charAt(0) || student.email?.charAt(0)}
+                      {student.name?.trim().charAt(0) || 'S'}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-white font-medium truncate">{student.name || student.email}</p>
+                      <p className="text-white font-medium truncate">{student.name || 'Student'}</p>
                       <p className="text-xs text-slate-400">Level {student.level}</p>
                     </div>
                     <div className="flex items-center gap-6 text-sm">

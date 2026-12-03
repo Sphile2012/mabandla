@@ -1,6 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { redactStudyGroupRecord } from './entityPrivacy.js';
+import { canReadUserRecord, redactCommentRecord, redactStudyGroupRecord } from './entityPrivacy.js';
+
+describe('canReadUserRecord', () => {
+  it('limits user records to their owner or an administrator', () => {
+    const record = { id: 'user-1' };
+    assert.equal(canReadUserRecord({ id: 'user-1', role: 'student' }, record), true);
+    assert.equal(canReadUserRecord({ id: 'user-2', role: 'student' }, record), false);
+    assert.equal(canReadUserRecord({ id: 'user-2', role: 'admin' }, record), true);
+    assert.equal(canReadUserRecord(null, record), false);
+  });
+});
 
 describe('redactStudyGroupRecord', () => {
   it('hides other members emails but identifies the current user membership', () => {
@@ -12,6 +22,24 @@ describe('redactStudyGroupRecord', () => {
       }, { email: 'viewer@example.com', role: 'student' }),
       { id: 'member-1', group_id: 'group-1', is_current_user: false },
     );
+  });
+
+  describe('redactCommentRecord', () => {
+    it('keeps the author name and content but never returns an email address', () => {
+      assert.deepEqual(
+        redactCommentRecord('Comment', {
+          id: 'comment-1',
+          author_name: 'Student Name',
+          author_email: 'student@example.com',
+          content: 'A question',
+        }),
+        {
+          id: 'comment-1',
+          author_name: 'Student Name',
+          content: 'A question',
+        },
+      );
+    });
   });
 
   it('hides a group creator email while preserving creator status', () => {

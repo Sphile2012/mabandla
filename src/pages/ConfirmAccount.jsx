@@ -3,9 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { setToken } from '@/api/client';
 import BrandLogo from '@/components/BrandLogo';
+import { useAuth } from '@/lib/AuthContext';
+import { consumePendingFeatureUrl } from '@/utils';
 
 export default function ConfirmAccount() {
   const navigate = useNavigate();
+  const { setAuthenticatedUser } = useAuth();
   const [message, setMessage] = useState('Confirming your email address...');
   const [error, setError] = useState('');
 
@@ -34,8 +37,12 @@ export default function ConfirmAccount() {
         if (!active) return;
 
         setToken(data.token);
+        setAuthenticatedUser(data.user);
         setMessage('Your email is confirmed. Redirecting you to finish setting up your account...');
-        navigate(data.user?.grade ? createPageUrl('Home') : createPageUrl('CompleteProfile'), { replace: true });
+        const destination = data.user?.grade
+          ? consumePendingFeatureUrl() || createPageUrl('Home')
+          : createPageUrl('CompleteProfile');
+        navigate(destination, { replace: true });
       } catch (confirmationError) {
         if (active) setError(confirmationError.message || 'Could not confirm your account.');
       }
@@ -43,7 +50,7 @@ export default function ConfirmAccount() {
 
     confirmAccount();
     return () => { active = false; };
-  }, [navigate]);
+  }, [navigate, setAuthenticatedUser]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#fffaff] px-4 py-10">

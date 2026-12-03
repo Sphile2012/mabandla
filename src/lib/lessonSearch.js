@@ -1,4 +1,4 @@
-export function matchesLessonSearch(video, query, selectedDate) {
+export function matchesLessonSearch(video, query, dateRange = {}) {
   const searchableText = [
     video.title,
     video.description,
@@ -9,6 +9,8 @@ export function matchesLessonSearch(video, query, selectedDate) {
   const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matchesWords = terms.every((term) => searchableText.includes(term));
   const lessonDate = String(video.created_date || video.created_at || '').slice(0, 10);
+  const matchesDateFrom = !dateRange.from || lessonDate >= dateRange.from;
+  const matchesDateTo = !dateRange.to || lessonDate <= dateRange.to;
 
-  return matchesWords && (!selectedDate || lessonDate === selectedDate);
+  return matchesWords && matchesDateFrom && matchesDateTo;
 }
