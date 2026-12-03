@@ -1066,6 +1066,26 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
     if (req.user.role !== 'admin' && req.user.id !== id) {
       return res.status(403).json({ error: 'You can only edit your own profile.' });
     }
+    
+    // Admin can update role, regular users can only update their own profile fields
+    if (req.user.role === 'admin') {
+      const allowedAdminFields = ['full_name', 'phone_number', 'grade', 'role', 'subscription_tier', 'subscription_active', 'subscription_end_date', 'subscription_grade', 'xp', 'level', 'current_streak', 'longest_streak'];
+      const updates = {};
+      for (const key of allowedAdminFields) {
+        if (req.body[key] !== undefined) {
+          // Validate role
+          if (key === 'role' && !['student', 'teacher', 'admin'].includes(req.body[key])) {
+            return res.status(400).json({ error: 'Invalid role. Must be student, teacher, or admin.' });
+          }
+          updates[key] = req.body[key];
+        }
+      }
+      if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update.' });
+      const { data, error } = await supabase.from(TABLE(entity)).update(updates).eq('id', id).select(PUBLIC_USER_FIELDS).single();
+      if (error) return res.status(400).json({ error: 'Could not update the user.' });
+      return res.json(normalise(data));
+    }
+    
     const { updates, error: invalid } = sanitiseProfile(req.body);
     if (invalid) return res.status(400).json({ error: invalid });
     if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update.' });
@@ -1384,6 +1404,44 @@ app.post('/api/functions/getAdminStats', requireAdmin, async (req, res) => {
   });
 });
 
+// POST /api/functions/getAllUsers - Admin only, list all users with details
+app.post('/api/functions/getAllUsers', requireAdmin, async (req, res) => {
+  const { data: users, error } = await supabase
+    .from('users')
+    .select('id,email,full_name,phone_number,grade,role,subscription_tier,subscription_active,subscription_end_date,subscription_grade,trial_end_date,xp,level,current_streak,longest_streak,created_at')
+    .order('created_at', { ascending: false });
+  
+  if (error) return res.status(500).json({ error: 'Could not fetch users.' });
+  res.json({ success: true, users: users || [] });
+});
+
+// POST /api/functions/updateUserRole - Admin only, change user role
+app.post('/api/functions/updateUserRole', requireAdmin, async (req, res) => {
+  const { user_id, role } = req.body;
+  
+  if (!user_id) return res.status(400).json({ error: 'user_id is required' });
+  if (!role || !['student', 'teacher', 'admin'].includes(role)) {
+    return res.status(400).json({ error: 'Invalid role. Must be student, teacher, or admin.' });
+  }
+  
+  // Prevent admin from removing their own admin role
+  if (req.user.id === user_id && role !== 'admin') {
+    return res.status(400).json({ error: 'Cannot remove your own admin role.' });
+  }
+  
+  const { data, error } = await supabase
+    .from('users')
+    .update({ role })
+    .eq('id', user_id)
+    .select('id,email,full_name,role')
+    .single();
+  
+  if (error) return res.status(500).json({ error: 'Could not update user role.' });
+  if (!data) return res.status(404).json({ error: 'User not found.' });
+  
+  res.json({ success: true, user: data });
+});
+
 // POST /api/functions/sendNewVideoNotifications
 app.post('/api/functions/sendNewVideoNotifications', requireAdmin, async (req, res) => {
   const { video_id, video_title, grade } = req.body;
@@ -1437,10 +1495,13 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
     const { merchantId, passphrase } = getPayfastCredentials();
     if (!merchantId || !passphrase) return res.status(503).send('Payments not configured');
 
-    // 1. Signature: every posted field, in the order PayFast sent them.
-    const pairs = Object.keys(raw).filter((k) => k !== 'signature').map((k) => `${k}=${pfEncode(raw[k] ?? '')}`);
+    // 1. Signature validation: PayFast requires alphabetical key ordering
+    const sortedKeys = Object.keys(raw).filter((k) => k !== 'signature').sort();
+    const pairs = sortedKeys.map((k) => `${k}=${pfEncode(raw[k] ?? '')}`);
+    // Add passphrase for signature validation (must match the generation format)
+    pairs.push(`passphrase=${pfEncode(passphrase)}`);
     const paramString = pairs.join('&');
-    const expectedSignature = crypto.createHash('md5').update(`${paramString}&passphrase=${pfEncode(passphrase)}`).digest('hex');
+    const expectedSignature = crypto.createHash('md5').update(paramString).digest('hex');
     if (!safeEqual(String(raw.signature || '').toLowerCase(), expectedSignature)) {
       console.error('PayFast ITN: invalid signature');
       return res.status(400).send('Invalid signature');
