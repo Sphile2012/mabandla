@@ -22,7 +22,7 @@ describe('generatePayfastSignature', () => {
     assert.equal(pfEncode(" !'()*~ + "), '%21%27%28%29%2A%7E+%2B');
   });
 
-  it('preserves submitted field order and omits blank values', () => {
+  it('preserves field order and omits blank and zero values', () => {
     const data = {
       merchant_id: '123456',
       merchant_key: 'keyABC',
@@ -47,7 +47,7 @@ describe('generatePayfastSignature', () => {
       optional: '',
     };
 
-    assert.equal(generatePayfastSignature(data, 'test pass'), '0e4109f2204762431448c350affcfa8e');
+    assert.equal(generatePayfastSignature(data, 'test pass'), '5be857ca8440f8677bdde8c3591e685c');
     assert.notEqual(
       generatePayfastSignature({ second: 'two', first: 'one' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
@@ -55,6 +55,14 @@ describe('generatePayfastSignature', () => {
     assert.equal(
       generatePayfastSignature({ first: 'one', blank: '', second: 'two' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
+    );
+    assert.equal(
+      generatePayfastSignature({ first: 'one', cycles: '0' }, null),
+      generatePayfastSignature({ first: 'one' }, null),
+    );
+    assert.equal(
+      generatePayfastSignature({ first: 'one', signature: 'ignored' }, null),
+      generatePayfastSignature({ first: 'one' }, null),
     );
   });
 });

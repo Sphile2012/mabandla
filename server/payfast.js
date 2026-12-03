@@ -20,8 +20,10 @@ export function generatePayfastSignature(data, passphrase) {
   for (const key of Object.keys(data)) {
     if (key === 'signature') continue;
     const value = data[key];
-    if (value !== '' && value !== undefined && value !== null) {
-      pairs.push(`${key}=${pfEncode(value)}`);
+    const normalizedValue = String(value ?? '').trim();
+    // PayFast's PHP signature code treats the string "0" as empty.
+    if (normalizedValue !== '' && normalizedValue !== '0') {
+      pairs.push(`${key}=${pfEncode(normalizedValue)}`);
     }
   }
 
