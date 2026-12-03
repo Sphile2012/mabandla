@@ -5,7 +5,7 @@ import { createPageUrl } from '@/utils';
 const steps = [
   {
     title: 'Find a lesson',
-    description: 'Open Lessons from the bottom navigation or menu. Search by title, then filter by grade, topic, or access tier.',
+    description: 'Open Lessons from the bottom navigation or menu. Search by words in a title, topic, or description, then filter by grade, access tier, or upload date using the calendar.',
     icon: Search,
     link: 'Categories',
     linkText: 'Browse lessons',

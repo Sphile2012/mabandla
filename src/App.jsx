@@ -5,11 +5,10 @@ import { queryClientInstance } from '@/lib/query-client'
 import { pagesConfig } from './pages.config'
 import { BrowserRouter as Router, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
-import { AuthProvider } from '@/lib/AuthContext';
+import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { ThemeProvider } from 'next-themes';
 import SplashScreen from '@/components/SplashScreen';
-import { prince } from '@/api/princeClient';
 import { createPageUrl } from '@/utils';
 
 const { Pages, Layout, mainPage } = pagesConfig;
@@ -38,33 +37,20 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout ?
 function FeatureRoute({ children }) {
   const location = useLocation();
   const returnPath = `${location.pathname}${location.search}${location.hash}`;
-  const [status, setStatus] = useState('checking');
+  const { isAuthenticated, isLoadingAuth, authError } = useAuth();
+  const [storedReturnPath, setStoredReturnPath] = useState(null);
 
   useEffect(() => {
-    let active = true;
-    prince.auth.me()
-      .then((user) => {
-        if (!active) return;
-        if (!user) sessionStorage.setItem('pendingFeature', returnPath);
-        setStatus(user ? 'signed-in' : 'guest');
-      })
-      .catch((error) => {
-        if (!active) return;
-        if (error.status === 401) {
-          sessionStorage.setItem('pendingFeature', returnPath);
-          setStatus('guest');
-        } else {
-          setStatus('error');
-        }
-      });
+    if (!isLoadingAuth && !isAuthenticated) {
+      sessionStorage.setItem('pendingFeature', returnPath);
+      setStoredReturnPath(returnPath);
+    }
+  }, [isAuthenticated, isLoadingAuth, returnPath]);
 
-    return () => { active = false; };
-  }, [returnPath]);
-
-  if (status === 'checking') {
+  if (isLoadingAuth) {
     return <div className="flex min-h-[50vh] items-center justify-center" role="status">Checking your sign-in…</div>;
   }
-  if (status === 'error') {
+  if (authError) {
     return (
       <div className="mx-auto max-w-md px-4 py-16 text-center">
         <p role="alert" className="text-sm text-red-700">We could not verify your sign-in. Please try again or sign in.</p>
@@ -72,7 +58,12 @@ function FeatureRoute({ children }) {
       </div>
     );
   }
-  if (status === 'guest') return <Navigate to={createPageUrl('Register')} replace />;
+  if (!isAuthenticated) {
+    if (storedReturnPath !== returnPath) {
+      return <div className="flex min-h-[50vh] items-center justify-center" role="status">Preparing sign-in…</div>;
+    }
+    return <Navigate to={createPageUrl('Register')} replace />;
+  }
   return children;
 }
 

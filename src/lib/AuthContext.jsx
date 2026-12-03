@@ -58,19 +58,28 @@ export const AuthProvider = ({ children }) => {
       setUser(currentUser);
       setIsAuthenticated(Boolean(currentUser));
       if (currentUser) setLastActivity(Date.now());
-    } catch {
+      return currentUser;
+    } catch (error) {
       setUser(null);
       setIsAuthenticated(false);
+      setAuthError(error.status === 401 ? null : error);
+      return null;
     } finally {
       setIsLoadingAuth(false);
     }
   };
 
-  const logout = (shouldRedirect = true) => {
-    setUser(null);
-    setIsAuthenticated(false);
+  const setAuthenticatedUser = (currentUser) => {
+    setUser(currentUser || null);
+    setIsAuthenticated(Boolean(currentUser));
+    setAuthError(null);
+    if (currentUser) setLastActivity(Date.now());
+  };
+
+  const logout = (redirectUrl = window.location.href) => {
+    setAuthenticatedUser(null);
     setLastActivity(0);
-    prince.auth.logout(shouldRedirect ? window.location.href : undefined);
+    prince.auth.logout(redirectUrl);
   };
 
   const navigateToLogin = () => {
@@ -85,6 +94,7 @@ export const AuthProvider = ({ children }) => {
       isLoadingPublicSettings,
       authError,
       appPublicSettings,
+      setAuthenticatedUser,
       logout,
       navigateToLogin,
       checkAppState

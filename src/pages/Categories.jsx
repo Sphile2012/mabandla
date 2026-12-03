@@ -2,25 +2,31 @@ import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Search, Grid, List, X, BookOpen, SlidersHorizontal, ArrowUpDown, Clock, Eye } from 'lucide-react';
+import { Search, Grid, List, X, BookOpen, SlidersHorizontal, ArrowUpDown, Clock, Eye, CalendarDays } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useAuth } from '@/lib/AuthContext';
 import VideoCard from '../components/videos/VideoCard';
 import GradeCard from '@/components/videos/GradeCard';
 import { getLessonLoadErrorMessage } from '@/lib/lessonErrors';
+import { matchesLessonSearch } from '@/lib/lessonSearch';
 
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
 const tiers = ['Standard', 'Premium'];
 
 export default function Categories() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialGrade = initialParams.get('grade');
+  const initialDate = initialParams.get('date');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedGrade, setSelectedGrade] = useState(null);
-  const [selectedTopic, setSelectedTopic] = useState(null);
+  const [selectedGrade, setSelectedGrade] = useState(grades.includes(initialGrade) ? initialGrade : null);
+  const [selectedTopic, setSelectedTopic] = useState(initialParams.get('topic') || null);
+  const [selectedDate, setSelectedDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initialDate || '') ? initialDate : '');
   const [selectedTier, setSelectedTier] = useState(null);
   const [viewMode, setViewMode] = useState('grid');
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
@@ -30,16 +36,10 @@ export default function Categories() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    prince.auth.me().then((u) => {
-      setUser(u);
-      if (u?.grade && grades.includes(u.grade)) setSelectedGrade(u.grade);
-    }).catch(() => setUser(null));
-    const urlParams = new URLSearchParams(window.location.search);
-    const gradeParam = urlParams.get('grade');
-    const topicParam = urlParams.get('topic');
-    if (gradeParam && grades.includes(gradeParam)) setSelectedGrade((g) => g || gradeParam);
-    if (topicParam) setSelectedTopic(decodeURIComponent(topicParam));
-  }, []);
+    if (user?.grade && grades.includes(user.grade) && !initialGrade) {
+      setSelectedGrade((grade) => grade || user.grade);
+    }
+  }, [initialGrade, user?.grade]);
 
   const { data: videos = [], isPending: videosPending, isError: videosFailed, error: videosError, refetch: refetchVideos } = useQuery({
     queryKey: ['videos'],
@@ -64,10 +64,7 @@ export default function Categories() {
   });
 
   const filteredVideos = videos.filter(video => {
-    const matchesSearch = !searchQuery ||
-      video.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      video.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      video.topic?.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = matchesLessonSearch(video, searchQuery, selectedDate);
     const matchesGrade = !selectedGrade || video.grade === selectedGrade;
     const matchesTopic = !selectedTopic || video.topic === selectedTopic;
     const matchesTier = !selectedTier || video.tier === selectedTier;
@@ -107,8 +104,8 @@ export default function Categories() {
   )];
 
   const myGrade = user?.grade && grades.includes(user.grade) ? user.grade : null;
-  const clearAll = () => { setSelectedGrade(myGrade); setSelectedTopic(null); setSelectedTier(null); setSearchQuery(''); setMaxDuration(60); setMinViews(0); };
-  const hasFilters = (selectedGrade && selectedGrade !== myGrade) || selectedTopic || selectedTier || searchQuery || maxDuration !== 60 || minViews > 0;
+  const clearAll = () => { setSelectedGrade(myGrade); setSelectedTopic(null); setSelectedTier(null); setSearchQuery(''); setSelectedDate(''); setMaxDuration(60); setMinViews(0); };
+  const hasFilters = (selectedGrade && selectedGrade !== myGrade) || selectedTopic || selectedTier || searchQuery || selectedDate || maxDuration !== 60 || minViews > 0;
 
   return (
     <div className="min-h-screen bg-[#080d1a]">
@@ -130,6 +127,16 @@ export default function Categories() {
                   <X className="w-4 h-4" />
                 </button>
               )}
+            </div>
+            <div className="relative w-full shrink-0 sm:w-[170px]">
+              <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Input
+                type="date"
+                aria-label="Filter by lesson upload date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="h-10 border-white/10 bg-white/5 pl-10 text-white [color-scheme:dark]"
+              />
             </div>
             <Select value={sortBy} onValueChange={setSortBy}>
               <SelectTrigger className="h-10 w-[140px] border-white/10 bg-white/5 text-white">
@@ -200,7 +207,7 @@ export default function Categories() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Grade cards when no filter */}
-        {!selectedGrade && !searchQuery && !selectedTier && (
+        {!selectedGrade && !searchQuery && !selectedDate && !selectedTier && (
           <div className="mb-12">
             <h2 className="text-xl font-bold text-white mb-6">Browse by Grade</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -219,6 +226,7 @@ export default function Categories() {
             {selectedTopic && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">{selectedTopic} <button onClick={() => setSelectedTopic(null)}><X className="w-3 h-3" /></button></span>}
             {selectedTier && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-amber-500/20 text-amber-300 border border-amber-500/30">{selectedTier} <button onClick={() => setSelectedTier(null)}><X className="w-3 h-3" /></button></span>}
             {searchQuery && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">"{searchQuery}" <button onClick={() => setSearchQuery('')}><X className="w-3 h-3" /></button></span>}
+            {selectedDate && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white/10 text-slate-300 border border-white/15">Uploaded {selectedDate} <button onClick={() => setSelectedDate('')} aria-label="Clear upload date filter"><X className="w-3 h-3" /></button></span>}
             <button onClick={clearAll} className="text-xs text-slate-500 hover:text-white underline">Clear all</button>
           </div>
         )}
@@ -226,7 +234,7 @@ export default function Categories() {
         {/* Results count */}
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-bold text-white">
-            {selectedGrade ? `${selectedGrade}${selectedTopic ? ` · ${selectedTopic}` : ''}` : searchQuery ? `Results for "${searchQuery}"` : 'All Lessons'}
+            {selectedGrade ? `${selectedGrade}${selectedTopic ? ` · ${selectedTopic}` : ''}` : searchQuery ? `Results for "${searchQuery}"` : selectedDate ? `Lessons uploaded ${selectedDate}` : 'All Lessons'}
           </h2>
           <span className="text-sm text-slate-500">
             {videosPending || videosFailed ? '' : `${filteredVideos.length} ${filteredVideos.length === 1 ? 'lesson' : 'lessons'}`}

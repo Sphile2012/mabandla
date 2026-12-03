@@ -21,19 +21,16 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
+import { useAuth } from '@/lib/AuthContext';
 import CommentSection from '../components/comments/CommentSection';
 import VideoCard from '../components/videos/VideoCard';
 
 export default function VideoPlayer() {
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   
   const urlParams = new URLSearchParams(window.location.search);
   const videoId = urlParams.get('id');
-
-  useEffect(() => {
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, []);
 
   const { data: video, isLoading: videoLoading } = useQuery({
     queryKey: ['video', videoId],

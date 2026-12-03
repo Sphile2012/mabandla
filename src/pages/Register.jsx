@@ -16,11 +16,13 @@ import {
 import { toast } from 'sonner';
 import { setToken } from '@/api/client';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import { useAuth } from '@/lib/AuthContext';
 
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 
 export default function Register() {
   const navigate = useNavigate();
+  const { setAuthenticatedUser } = useAuth();
   const isSigningUpForFeature = Boolean(getPendingFeatureUrl());
   const [formData, setFormData] = useState({
     full_name: '',
@@ -43,6 +45,7 @@ export default function Register() {
 
   const continueAfterSignIn = (user) => {
     setToken(user.token);
+    setAuthenticatedUser(user.user);
     toast.success('Welcome to Prince Math Academy!');
     if (user.user?.grade) {
       const returnUrl = consumePendingFeatureUrl();

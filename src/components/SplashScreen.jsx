@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
-import { prince } from '@/api/princeClient';
 import { createPageUrl } from '@/utils';
+import { useAuth } from '@/lib/AuthContext';
 
 const SEEN_KEY = 'prince-splash-seen';
 const symbols = [
@@ -25,10 +25,10 @@ function alreadySeen() {
 
 export default function SplashScreen() {
   const navigate = useNavigate();
+  const { isAuthenticated, isLoadingAuth } = useAuth();
   const [visible, setVisible] = useState(() => !alreadySeen() && window.location.pathname === '/');
-  const [signedIn, setSignedIn] = useState(false);
 
-  const dismiss = (destination) => {
+  const dismiss = useCallback((destination) => {
     try {
       sessionStorage.setItem(SEEN_KEY, '1');
     } catch {
@@ -36,24 +36,13 @@ export default function SplashScreen() {
     }
     setVisible(false);
     if (destination) navigate(createPageUrl(destination));
-  };
+  }, [navigate]);
 
   useEffect(() => {
-    if (!visible) return undefined;
-    let cancelled = false;
-    let timer;
-    prince.auth.me()
-      .then(() => {
-        if (cancelled) return;
-        setSignedIn(true);
-        timer = setTimeout(() => dismiss(), 1800);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [visible]);
+    if (!visible || isLoadingAuth || !isAuthenticated) return undefined;
+    const timer = setTimeout(() => dismiss(), 1800);
+    return () => clearTimeout(timer);
+  }, [dismiss, visible, isAuthenticated, isLoadingAuth]);
 
   return (
     <AnimatePresence>
@@ -105,7 +94,9 @@ export default function SplashScreen() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.3 }}
             >
-              {signedIn ? (
+              {isLoadingAuth ? (
+                <p className="text-center text-sm text-[#16377a]" role="status">Checking your account...</p>
+              ) : isAuthenticated ? (
                 <p className="text-center text-sm text-[#16377a]" role="status">Welcome back! Loading your dashboard…</p>
               ) : (
                 <>

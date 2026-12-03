@@ -4,16 +4,23 @@ import { getApiBaseUrl } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '@/lib/AuthContext';
 
 export default function PayFastButton({ grade, tier, price, highlighted, color }) {
   const [loading, setLoading] = useState(false);
+  const { isAuthenticated, isLoadingAuth } = useAuth();
 
   const handlePayment = async () => {
     try {
       setLoading(true);
 
-      const user = await prince.auth.me().catch(() => null);
-      if (!user) {
+      if (isLoadingAuth) {
+        toast.error('Please wait while we finish checking your account.');
+        setLoading(false);
+        return;
+      }
+
+      if (!isAuthenticated) {
         sessionStorage.setItem('pendingFeature', '/Pricing');
         window.location.href = '/Register';
         return;

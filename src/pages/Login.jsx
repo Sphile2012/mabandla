@@ -6,12 +6,19 @@ import { Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { toast } from 'sonner';
 import { setToken, getToken } from '@/api/client';
-import { prince } from '@/api/princeClient';
+import { useAuth } from '@/lib/AuthContext';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
+  const {
+    user: authenticatedUser,
+    isAuthenticated,
+    isLoadingAuth,
+    authError,
+    setAuthenticatedUser,
+  } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -28,40 +35,27 @@ export default function Login() {
   const returnUrl = isSafeReturnUrl ? requestedReturnUrl : getPendingFeatureUrl() || createPageUrl('Home');
 
   useEffect(() => {
-    let isMounted = true;
-    const token = getToken();
-
-    if (!token) {
+    if (!getToken()) {
       setIsCheckingAuth(false);
-      return () => { isMounted = false; };
+      return;
     }
+    if (isLoadingAuth) return;
 
-    prince.auth.me()
-      .then((currentUser) => {
-        if (!isMounted) return;
-        if (!currentUser?.grade) {
-          navigate(createPageUrl('CompleteProfile'), { replace: true });
-          return;
-        }
+    if (authError) {
+      setError('Unable to verify your session. Please try signing in again.');
+      setIsCheckingAuth(false);
+    } else if (isAuthenticated) {
+      if (!authenticatedUser?.grade) {
+        navigate(createPageUrl('CompleteProfile'), { replace: true });
+      } else {
         consumePendingFeatureUrl();
         navigate(returnUrl, { replace: true });
-      })
-      .catch((authError) => {
-        if (!isMounted) return;
-
-        if (authError.status === 401) {
-          setToken(null);
-        } else {
-          console.error('Unable to verify login session:', authError);
-          setError('Unable to verify your session. Please try signing in again.');
-        }
-      })
-      .finally(() => {
-        if (isMounted) setIsCheckingAuth(false);
-      });
-
-    return () => { isMounted = false; };
-  }, [navigate, returnUrl]);
+      }
+    } else {
+      setToken(null);
+      setIsCheckingAuth(false);
+    }
+  }, [authError, authenticatedUser, isAuthenticated, isLoadingAuth, navigate, returnUrl]);
 
   const set = (field) => (e) => setFormData((previous) => ({ ...previous, [field]: e.target.value }));
 
@@ -85,6 +79,7 @@ export default function Login() {
       if (!data.token) throw new Error('The server response did not include a login token.');
 
       setToken(data.token);
+      setAuthenticatedUser(data.user);
       toast.success('Welcome back!');
       navigate(data.user?.grade ? returnUrl : createPageUrl('CompleteProfile'), { replace: true });
     } catch (googleError) {
@@ -172,6 +167,7 @@ export default function Login() {
       }
 
       setToken(data.token);
+      setAuthenticatedUser(data.user);
       toast.success('Welcome back!');
 
       if (!data.user?.grade) {

@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { prince } from '@/api/princeClient';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -10,6 +9,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import NotificationBell from './components/notifications/NotificationBell';
 import BrandLogo from '@/components/BrandLogo';
 import { useTheme } from 'next-themes';
+import { useAuth } from '@/lib/AuthContext';
 
 const navItems = [
   { name: 'Home', icon: Home, page: 'Home' },
@@ -53,7 +53,7 @@ function checkAccess(user) {
 }
 
 export default function Layout({ children, currentPageName }) {
-  const [user, setUser] = useState(null);
+  const { user, logout, navigateToLogin } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -61,11 +61,8 @@ export default function Layout({ children, currentPageName }) {
 
   useEffect(() => {
     setGuestTourActive(sessionStorage.getItem('guestTourActive') === 'true');
-    if (currentPageName === 'Login') return;
-
     setMounted(true);
-    prince.auth.me().then(setUser).catch(() => setUser(null));
-  }, [currentPageName]);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -234,7 +231,7 @@ export default function Layout({ children, currentPageName }) {
                       </>
                     )}
                     <DropdownMenuSeparator className="bg-white/10" />
-                    <DropdownMenuItem onClick={() => prince.auth.logout('/')} className="cursor-pointer rounded-xl text-red-400 hover:text-red-300 hover:bg-red-500/10">
+                    <DropdownMenuItem onClick={() => logout('/')} className="cursor-pointer rounded-xl text-red-400 hover:text-red-300 hover:bg-red-500/10">
                       <LogOut className="w-4 h-4 mr-2" /> Sign Out
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -244,7 +241,7 @@ export default function Layout({ children, currentPageName }) {
                   <Link to={createPageUrl('Register')}>
                     <Button className="btn-primary text-sm px-4 h-9 rounded-xl border-0">Start Free Trial</Button>
                   </Link>
-                  <Button onClick={() => prince.auth.redirectToLogin(window.location.href)} variant="outline" size="sm" className="rounded-xl h-9 text-slate-300 border-slate-700 hover:bg-white/5 hover:text-white">
+                  <Button onClick={() => navigateToLogin()} variant="outline" size="sm" className="rounded-xl h-9 text-slate-300 border-slate-700 hover:bg-white/5 hover:text-white">
                     Sign In
                   </Button>
                 </div>
@@ -288,7 +285,7 @@ export default function Layout({ children, currentPageName }) {
                 )}
                 {user && (
                   <div className="pt-3 border-t border-white/10">
-                    <Button onClick={() => { prince.auth.logout('/'); setMobileMenuOpen(false); }} variant="outline" className="w-full rounded-xl border-red-700 text-red-400 hover:bg-red-500/10">
+                    <Button onClick={() => { logout('/'); setMobileMenuOpen(false); }} variant="outline" className="w-full rounded-xl border-red-700 text-red-400 hover:bg-red-500/10">
                       <LogOut className="w-4 h-4 mr-2" /> Sign Out
                     </Button>
                   </div>
@@ -298,7 +295,7 @@ export default function Layout({ children, currentPageName }) {
                     <Link to={createPageUrl('Register')} className="block" onClick={() => setMobileMenuOpen(false)}>
                       <Button className="w-full btn-primary rounded-xl border-0">Start Free Trial</Button>
                     </Link>
-                    <Button onClick={() => { prince.auth.redirectToLogin(window.location.href); setMobileMenuOpen(false); }} variant="outline" className="w-full rounded-xl border-slate-700 text-slate-300 hover:bg-white/5">Sign In</Button>
+                    <Button onClick={() => { navigateToLogin(); setMobileMenuOpen(false); }} variant="outline" className="w-full rounded-xl border-slate-700 text-slate-300 hover:bg-white/5">Sign In</Button>
                   </div>
                 )}
               </div>
