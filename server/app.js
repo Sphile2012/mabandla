@@ -35,7 +35,13 @@ import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { createDailyChallenge, isCorrectDailyAnswer } from './dailyChallenge.js';
-import { createMonthlySubscriptionFields, createPayfastCheckoutHtml, generatePayfastSignature, pfEncode } from './payfast.js';
+import {
+  createMonthlySubscriptionFields,
+  createPayfastCheckoutHtml,
+  generatePayfastCheckoutSignature,
+  generatePayfastSignature,
+  pfEncode,
+} from './payfast.js';
 import { canReadUserRecord, redactCommentRecord, redactStudyGroupRecord } from './entityPrivacy.js';
 import { getUploadValidationError } from './uploadRules.js';
 import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
@@ -1557,7 +1563,7 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
     ...createMonthlySubscriptionFields(amountNum.toFixed(2), billingDateString),
   };
 
-  const signature = generatePayfastSignature(paymentData, passphrase);
+  const signature = generatePayfastCheckoutSignature(paymentData, passphrase);
   res.json({ paymentUrl, paymentData: { ...paymentData, signature } });
 });
 
@@ -1748,7 +1754,7 @@ app.post('/api/payfast-checkout', limiter(60_000, 30, 'Too many checkout attempt
   if (
     fieldNames.length !== allowedFields.length
     || fieldNames.some((key) => !allowedFields.includes(key))
-    || !safeEqual(String(raw.signature || '').toLowerCase(), generatePayfastSignature(
+    || !safeEqual(String(raw.signature || '').toLowerCase(), generatePayfastCheckoutSignature(
       Object.fromEntries(fieldNames.map((key) => [key, raw[key]])),
       passphrase,
     ))

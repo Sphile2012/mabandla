@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createMonthlySubscriptionFields,
   createPayfastCheckoutHtml,
+  generatePayfastCheckoutSignature,
   generatePayfastSignature,
   pfEncode,
 } from './payfast.js';
@@ -18,11 +19,11 @@ describe('generatePayfastSignature', () => {
     });
   });
 
-  it('uses PHP form encoding for characters that encodeURIComponent leaves unescaped', () => {
+  it('uses PayFast form encoding for spaces and reserved characters', () => {
     assert.equal(pfEncode(" !'()*~ + "), '%21%27%28%29%2A%7E+%2B');
   });
 
-  it('preserves field order and omits blank and zero values', () => {
+  it('preserves field order, includes zero values, and omits blank values', () => {
     const data = {
       merchant_id: '123456',
       merchant_key: 'keyABC',
@@ -47,7 +48,7 @@ describe('generatePayfastSignature', () => {
       optional: '',
     };
 
-    assert.equal(generatePayfastSignature(data, 'test pass'), '5be857ca8440f8677bdde8c3591e685c');
+    assert.equal(generatePayfastSignature(data, 'test pass'), '0e4109f2204762431448c350affcfa8e');
     assert.notEqual(
       generatePayfastSignature({ second: 'two', first: 'one' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
@@ -56,13 +57,45 @@ describe('generatePayfastSignature', () => {
       generatePayfastSignature({ first: 'one', blank: '', second: 'two' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
     );
-    assert.equal(
+    assert.notEqual(
       generatePayfastSignature({ first: 'one', cycles: '0' }, null),
+      generatePayfastSignature({ first: 'one' }, null),
+    );
+    assert.notEqual(
+      generatePayfastSignature({ first: 'one' }, '0'),
       generatePayfastSignature({ first: 'one' }, null),
     );
     assert.equal(
       generatePayfastSignature({ first: 'one', signature: 'ignored' }, null),
       generatePayfastSignature({ first: 'one' }, null),
+    );
+  });
+
+  it('matches PayFast SDK passphrase encoding for special characters', () => {
+    assert.equal(generatePayfastSignature({
+      merchant_id: '123456',
+      cycles: '0',
+      item_name: "Math !~'()*",
+    }, "test !~'()* pass"), '0f7d5c045643c24f1c93c09a5b866ea3');
+  });
+
+  it('uses the documented checkout field order and appends the passphrase last', () => {
+    const data = {
+      cycles: '0',
+      custom_str1: 'user123',
+      merchant_key: 'keyABC',
+      merchant_id: '123456',
+    };
+    const orderedData = {
+      merchant_id: '123456',
+      merchant_key: 'keyABC',
+      custom_str1: 'user123',
+      cycles: '0',
+    };
+
+    assert.equal(
+      generatePayfastCheckoutSignature(data, 'test pass'),
+      generatePayfastSignature(orderedData, 'test pass'),
     );
   });
 });
@@ -78,6 +111,34 @@ describe('createPayfastCheckoutHtml', () => {
     assert.match(html, /name="item_name" value="Math &amp; &lt;Science&gt;"/);
     assert.match(html, /name="signature" value="abc123"/);
     assert.match(html, /document\.getElementById\('payfast-checkout'\)\.submit\(\)/);
+  });
+
+  it('posts checkout fields in documented order with the signature last', () => {
+    const html = createPayfastCheckoutHtml({
+      cycles: '0',
+      custom_str1: 'user123',
+      merchant_key: 'keyABC',
+      merchant_id: '123456',
+      signature: 'abc123',
+    }, 'https://sandbox.payfast.co.za/eng/process');
+
+    const fieldPositions = [
+      'name="merchant_id"',
+      'name="merchant_key"',
+      'name="custom_str1"',
+      'name="cycles"',
+      'name="signature"',
+    ].map((field) => html.indexOf(field));
+
+    assert.ok(fieldPositions.every((position) => position >= 0));
+    assert.deepEqual(fieldPositions, [...fieldPositions].sort((a, b) => a - b));
+  });
+
+  it('rejects unsupported checkout fields', () => {
+    assert.throws(
+      () => createPayfastCheckoutHtml({ unknown_field: 'value' }, 'https://sandbox.payfast.co.za/eng/process'),
+      /Unsupported PayFast payment field/,
+    );
   });
 
   it('rejects non-PayFast checkout URLs', () => {
