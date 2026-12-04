@@ -25,7 +25,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function encodePayFastValue(value: string): string {
   return encodeURIComponent(value.trim())
-    .replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/[!'()*~]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
     .replace(/%20/g, '+');
 }
 
@@ -251,7 +251,7 @@ router.post('/checkout', async (req: AuthenticatedRequest, res, next) => {
       email_address: user.email,
       m_payment_id: reference,
       amount: plan.amount.toFixed(2),
-      item_name: `Jobify ${plan.name}`,
+      item_name: `Talentra ${plan.name}`,
       item_description: `${plan.name} monthly subscription`,
       custom_str1: planId,
       subscription_type: '1',

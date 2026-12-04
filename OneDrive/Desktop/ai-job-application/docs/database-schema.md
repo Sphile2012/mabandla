@@ -17,7 +17,8 @@ CREATE TABLE public.users (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   last_login TIMESTAMP WITH TIME ZONE,
   is_active BOOLEAN DEFAULT TRUE,
-  account_type TEXT DEFAULT 'free' CHECK (account_type IN ('free', 'basic', 'premium'))
+  account_type TEXT DEFAULT 'free' CHECK (account_type IN ('free', 'basic', 'premium')),
+  role TEXT NOT NULL DEFAULT 'jobseeker' CHECK (role IN ('jobseeker', 'employer', 'admin'))
 );
 
 -- Enable Row Level Security
@@ -29,6 +30,30 @@ CREATE POLICY "Users can view own profile" ON public.users
 
 CREATE POLICY "Users can update own profile" ON public.users
   FOR UPDATE USING (auth.uid() = id);
+```
+
+### employer_profiles
+Stores company details and administrator-reviewed employer verification status.
+
+```sql
+CREATE TABLE public.employer_profiles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL UNIQUE REFERENCES public.users(id) ON DELETE CASCADE,
+  company_name TEXT NOT NULL,
+  company_registration TEXT,
+  website TEXT,
+  country TEXT,
+  province TEXT,
+  city TEXT,
+  postal_code TEXT,
+  verification_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+  verification_notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.employer_profiles ENABLE ROW LEVEL SECURITY;
 ```
 
 ### job_seeker_profiles
@@ -219,6 +244,7 @@ Scraped or integrated job vacancies.
 ```sql
 CREATE TABLE public.job_listings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  employer_user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
   
   -- Basic info
   title TEXT NOT NULL,
@@ -227,8 +253,10 @@ CREATE TABLE public.job_listings (
   
   -- Location
   location TEXT NOT NULL,
+  country TEXT,
   province TEXT,
   city TEXT,
+  postal_code TEXT,
   is_remote BOOLEAN DEFAULT FALSE,
   work_arrangement TEXT,
   
@@ -266,7 +294,9 @@ CREATE TABLE public.job_listings (
 
 CREATE INDEX idx_job_listings_active ON public.job_listings(is_active, posted_date DESC);
 CREATE INDEX idx_job_listings_location ON public.job_listings(province, city);
+CREATE INDEX idx_job_listings_country_postal_code ON public.job_listings(country, postal_code);
 CREATE INDEX idx_job_listings_closing_date ON public.job_listings(closing_date) WHERE is_active = TRUE;
+CREATE INDEX idx_job_listings_employer_user_id ON public.job_listings(employer_user_id);
 
 ALTER TABLE public.job_listings ENABLE ROW LEVEL SECURITY;
 

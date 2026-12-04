@@ -24,9 +24,11 @@ export function mapJob(row: Record<string, unknown>): JobListing {
     title: String(row.title || ''),
     companyName: String(row.company_name || ''),
     companyWebsite: nullableString(row.company_website),
-    location: String(row.location || [row.city, row.province].filter(Boolean).join(', ') || 'Location not specified'),
+    location: String(row.location || [row.city, row.province, row.country, row.postal_code].filter(Boolean).join(', ') || 'Location not specified'),
+    country: nullableString(row.country),
     province: nullableString(row.province),
     city: nullableString(row.city),
+    postalCode: nullableString(row.postal_code),
     isRemote: Boolean(row.is_remote),
     workArrangement: nullableString(row.work_arrangement),
     employmentType: String(row.employment_type || 'Not specified'),
@@ -58,7 +60,17 @@ export async function getVerifiedJobs(): Promise<JobListing[]> {
   return (response.data.data || []).map((row: Record<string, unknown>) => mapJob(row));
 }
 
-export async function searchJobs(filters: { q?: string; location?: string; arrangement?: string; category?: 'student' } = {}): Promise<JobListing[]> {
+export async function searchJobs(filters: {
+  q?: string;
+  location?: string;
+  country?: string;
+  province?: string;
+  city?: string;
+  postalCode?: string;
+  arrangement?: string;
+  employmentType?: string;
+  category?: 'student';
+} = {}): Promise<JobListing[]> {
   const response = await api.get('/api/jobs/search', { params: filters });
   return (response.data.data || []).map((row: Record<string, unknown>) => mapJob(row));
 }
@@ -71,6 +83,10 @@ export async function getJobMatches(): Promise<CalculatedJobMatch[]> {
       title: match.title,
       company_name: match.companyName,
       location: match.location,
+      country: match.country,
+      province: match.province,
+      city: match.city,
+      postal_code: match.postalCode,
       description: match.description,
       source_name: match.sourceName,
       source_url: match.sourceUrl,
@@ -86,4 +102,66 @@ export async function getJobMatches(): Promise<CalculatedJobMatch[]> {
       ? match.eligibilityStatus
       : 'unclear'
   }));
+}
+
+export interface SavedJob {
+  id: string;
+  jobListingId: string | null;
+  sourceUrl: string;
+  title: string;
+  companyName: string;
+  location: string | null;
+  sourceName: string | null;
+  employmentType: string | null;
+  workArrangement: string | null;
+  closingDate: string | null;
+  createdAt: string;
+}
+
+export async function getSavedJobs(): Promise<SavedJob[]> {
+  const response = await api.get('/api/jobs/saved');
+  return (response.data.data || []).map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    jobListingId: nullableString(row.job_listing_id),
+    sourceUrl: String(row.source_url || ''),
+    title: String(row.title || ''),
+    companyName: String(row.company_name || ''),
+    location: nullableString(row.location),
+    sourceName: nullableString(row.source_name),
+    employmentType: nullableString(row.employment_type),
+    workArrangement: nullableString(row.work_arrangement),
+    closingDate: nullableString(row.closing_date),
+    createdAt: String(row.created_at || '')
+  }));
+}
+
+export async function saveJob(job: JobListing): Promise<SavedJob> {
+  const response = await api.post('/api/jobs/saved', {
+    job_listing_id: /^[0-9a-f]{8}-/i.test(job.id) ? job.id : undefined,
+    source_url: job.sourceUrl,
+    title: job.title,
+    company_name: job.companyName,
+    location: job.location,
+    source_name: job.sourceName,
+    employment_type: job.employmentType,
+    work_arrangement: job.workArrangement
+  });
+  const row = response.data.data as Record<string, unknown>;
+  return {
+    id: String(row.id),
+    jobListingId: nullableString(row.job_listing_id),
+    sourceUrl: String(row.source_url || ''),
+    title: String(row.title || ''),
+    companyName: String(row.company_name || ''),
+    location: nullableString(row.location),
+    sourceName: nullableString(row.source_name),
+    employmentType: nullableString(row.employment_type),
+    workArrangement: nullableString(row.work_arrangement),
+    closingDate: nullableString(row.closing_date),
+    createdAt: String(row.created_at || '')
+  };
+}
+
+export async function removeSavedJob(sourceUrl: string): Promise<void> {
+  await api.delete('/api/jobs/saved', { params: { source_url: sourceUrl } });
 }

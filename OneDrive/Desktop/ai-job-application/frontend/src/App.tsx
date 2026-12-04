@@ -23,6 +23,7 @@ import SalaryPage from './pages/SalaryPage';
 import EmployerPage from './pages/EmployerPage';
 import CareerToolsPage from './pages/CareerToolsPage';
 import PricingPage from './pages/PricingPage';
+import AdminPage from './pages/AdminPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import { useAuthStore } from './store/authStore';
@@ -63,14 +64,14 @@ export default function App() {
     </button>
     <Routes>
       <Route element={<PublicLayout />}>
-        <Route index element={token ? <Navigate to="/dashboard" replace /> : <HomePage />} />
+        <Route index element={token ? <Navigate to="/jobs" replace /> : <HomePage />} />
         <Route path="help" element={<HelpPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
       </Route>
 
-      <Route path="login" element={token ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
-      <Route path="register" element={token ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
-      <Route path="forgot-password" element={token ? <Navigate to="/dashboard" replace /> : <ForgotPasswordPage />} />
+      <Route path="login" element={token ? <Navigate to="/jobs" replace /> : <LoginPage />} />
+      <Route path="register" element={token ? <Navigate to="/jobs" replace /> : <RegisterPage />} />
+      <Route path="forgot-password" element={token ? <Navigate to="/jobs" replace /> : <ForgotPasswordPage />} />
       <Route path="reset-password" element={<ResetPasswordPage />} />
       <Route path="auth/callback" element={<AuthCallbackPage />} />
 
@@ -90,9 +91,10 @@ export default function App() {
         <Route path="salary" element={<SalaryPage />} />
         <Route path="employer" element={<EmployerPage />} />
         <Route path="pricing" element={<PricingPage />} />
+        <Route path="admin" element={<AdminPage />} />
       </Route>
 
-      <Route path="*" element={<Navigate to={token ? '/dashboard' : '/'} replace />} />
+      <Route path="*" element={<Navigate to={token ? '/jobs' : '/'} replace />} />
     </Routes>
     </>
   );

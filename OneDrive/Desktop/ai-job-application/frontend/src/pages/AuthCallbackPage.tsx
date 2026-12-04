@@ -18,20 +18,17 @@ export default function AuthCallbackPage() {
         }
 
         const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
-        const params = new URLSearchParams(hash);
-        const errorDescription = params.get('error_description') || params.get('error');
+        const hashParams = new URLSearchParams(hash);
+        const queryParams = new URLSearchParams(window.location.search);
+        const errorDescription = queryParams.get('error_description')
+          || queryParams.get('error')
+          || hashParams.get('error_description')
+          || hashParams.get('error');
         if (errorDescription) {
           throw new Error(errorDescription.replace(/\+/g, ' '));
         }
 
-        const queryParams = new URLSearchParams(window.location.search);
-        const oauthCode = queryParams.get('code');
-        if (oauthCode) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(oauthCode);
-          if (exchangeError) throw exchangeError;
-        }
-
-        // detectSessionInUrl handles token exchange; getSession confirms result.
+        // Supabase's detectSessionInUrl handles OAuth code exchange during client initialization.
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
 
@@ -45,7 +42,7 @@ export default function AuthCallbackPage() {
           await useAuthStore.getState().initialize();
           setStatus('success');
           setMessage('Social sign-in completed successfully.');
-          navigate('/dashboard', { replace: true });
+          navigate('/jobs', { replace: true });
           return;
         } else {
           setStatus('success');

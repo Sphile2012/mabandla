@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Calendar, ExternalLink, Plus } from 'lucide-react';
+import { Calendar, Download, ExternalLink, Plus } from 'lucide-react';
 import type { Application, ApplicationStatus } from '../types';
-import { createApplication, deleteApplication, getApplications, updateApplicationStatus } from '../services/applicationService';
+import { createApplication, deleteApplication, getApplications, updateApplication, updateApplicationStatus } from '../services/applicationService';
 import { getApiError } from '../utils/apiError';
 
 const statuses: Array<{ value: ApplicationStatus; label: string }> = [
@@ -46,6 +46,15 @@ export default function TrackerPage() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<ApplicationStatus>('preparing');
+  const [applicationReference, setApplicationReference] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editReference, setEditReference] = useState('');
+  const [editFollowUpDate, setEditFollowUpDate] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editInterviewDate, setEditInterviewDate] = useState('');
+  const [editInterviewType, setEditInterviewType] = useState('Interview');
+  const [editInterviewLocation, setEditInterviewLocation] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
@@ -83,7 +92,9 @@ export default function TrackerPage() {
         jobTitle: role.trim(),
         sourceUrl: sourceUrl.trim(),
         status,
-        notes: notes.trim()
+        notes: notes.trim(),
+        applicationReference: applicationReference.trim(),
+        followUpDate: followUpDate || undefined
       });
       setApplications(current => [created, ...current]);
       setCompany('');
@@ -91,6 +102,8 @@ export default function TrackerPage() {
       setSourceUrl('');
       setNotes('');
       setStatus('preparing');
+      setApplicationReference('');
+      setFollowUpDate('');
       setShowAdd(false);
       setMessage('Application added to your tracker.');
     } catch (saveError) {
@@ -110,6 +123,47 @@ export default function TrackerPage() {
       setMessage(`Status updated to ${labelForStatus(nextStatus)}.`);
     } catch (updateError) {
       setError(getApiError(updateError, 'Could not update application status.'));
+    } finally {
+      setUpdatingIds(current => {
+        const next = new Set(current);
+        next.delete(applicationId);
+        return next;
+      });
+    }
+  }
+
+  function beginTrackingEdit(application: Application) {
+    setEditingId(application.id);
+    setEditReference(application.applicationReference || '');
+    setEditFollowUpDate(application.followUpDate || '');
+    setEditNotes(application.notes || '');
+    setEditInterviewDate(application.interviewDates[0]?.date || '');
+    setEditInterviewType(application.interviewDates[0]?.type || 'Interview');
+    setEditInterviewLocation(application.interviewDates[0]?.location || '');
+  }
+
+  async function saveTrackingEdit(applicationId: string) {
+    setError('');
+    setMessage('');
+    setUpdatingIds(current => new Set(current).add(applicationId));
+    try {
+      const updated = await updateApplication(applicationId, {
+        applicationReference: editReference.trim() || null,
+        followUpDate: editFollowUpDate || null,
+        notes: editNotes.trim() || null,
+        interviewDates: editInterviewDate ? [{
+          date: editInterviewDate,
+          type: editInterviewType.trim() || 'Interview',
+          location: editInterviewLocation.trim() || undefined,
+          notes: '',
+          completed: false
+        }] : []
+      });
+      setApplications(current => current.map(application => application.id === updated.id ? updated : application));
+      setEditingId(null);
+      setMessage('Tracking details saved.');
+    } catch (updateError) {
+      setError(getApiError(updateError, 'Could not save tracking details.'));
     } finally {
       setUpdatingIds(current => {
         const next = new Set(current);
@@ -139,6 +193,28 @@ export default function TrackerPage() {
     }
   }
 
+  function exportApplications() {
+    const columns = ['Company', 'Role', 'Status', 'Reference', 'Source URL', 'Follow-up date', 'Submitted at', 'Notes'];
+    const escapeCsv = (value: string | null | undefined) => `"${String(value || '').replace(/"/g, '""')}"`;
+    const rows = applications.map(application => [
+      application.companyName,
+      application.jobTitle,
+      labelForStatus(application.status),
+      application.applicationReference,
+      application.sourceUrl,
+      application.followUpDate,
+      application.submittedAt,
+      application.notes
+    ].map(escapeCsv).join(','));
+    const csv = [columns.join(','), ...rows].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `talentra-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="stack">
       <div className="page-header">
@@ -146,7 +222,10 @@ export default function TrackerPage() {
           <h1 className="text-slate-900">Application tracker</h1>
           <p className="muted">Keep every application in one place and update its status as you hear back.</p>
         </div>
-        <button type="button" onClick={() => setShowAdd(value => !value)}><Plus size={16} /> Add application</button>
+        <div className="row">
+          <button type="button" className="secondary" onClick={exportApplications} disabled={applications.length === 0}><Download size={16} /> Export CSV</button>
+          <button type="button" onClick={() => setShowAdd(value => !value)}><Plus size={16} /> Add application</button>
+        </div>
       </div>
 
       {error && <div className="error" role="alert">{error}</div>}
@@ -160,6 +239,8 @@ export default function TrackerPage() {
             <div className="field"><label htmlFor="application-role">Role</label><input id="application-role" required maxLength={200} value={role} onChange={event => setRole(event.target.value)} placeholder="Job title" /></div>
             <div className="field"><label htmlFor="application-source">Job listing URL (optional)</label><input id="application-source" type="url" value={sourceUrl} onChange={event => setSourceUrl(event.target.value)} placeholder="https://…" /></div>
             <div className="field"><label htmlFor="application-status">Current status</label><select id="application-status" value={status} onChange={event => setStatus(event.target.value as ApplicationStatus)}>{statuses.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>
+            <div className="field"><label htmlFor="application-reference">Application reference (optional)</label><input id="application-reference" maxLength={200} value={applicationReference} onChange={event => setApplicationReference(event.target.value)} placeholder="Employer or portal reference" /></div>
+            <div className="field"><label htmlFor="application-follow-up">Follow-up date (optional)</label><input id="application-follow-up" type="date" value={followUpDate} onChange={event => setFollowUpDate(event.target.value)} /></div>
           </div>
           <div className="field"><label htmlFor="application-notes">Notes (optional)</label><textarea id="application-notes" rows={3} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} placeholder="Follow-up reminders, reference number, or next steps" /></div>
           <div className="row"><button type="submit" disabled={saving || !company.trim() || !role.trim()}>{saving ? 'Saving…' : 'Save application'}</button><button type="button" className="ghost" onClick={() => setShowAdd(false)}>Cancel</button></div>
@@ -222,6 +303,25 @@ export default function TrackerPage() {
                     <strong>Interview:</strong> {new Date(application.interviewDates[0].date).toLocaleString()} · {application.interviewDates[0].type}
                     {application.interviewDates[0].location ? ` · ${application.interviewDates[0].location}` : ''}
                   </div>
+                )}
+                {editingId === application.id ? (
+                  <div className="card stack" style={{ boxShadow: 'none', border: '1px solid #e5e7eb' }}>
+                    <h3>Edit tracking details</h3>
+                    <div className="grid2">
+                      <div className="field"><label htmlFor={`edit-reference-${application.id}`}>Application reference</label><input id={`edit-reference-${application.id}`} maxLength={200} value={editReference} onChange={event => setEditReference(event.target.value)} /></div>
+                      <div className="field"><label htmlFor={`edit-follow-up-${application.id}`}>Follow-up date</label><input id={`edit-follow-up-${application.id}`} type="date" value={editFollowUpDate} onChange={event => setEditFollowUpDate(event.target.value)} /></div>
+                      <div className="field"><label htmlFor={`edit-interview-date-${application.id}`}>Interview date</label><input id={`edit-interview-date-${application.id}`} type="datetime-local" value={editInterviewDate} onChange={event => setEditInterviewDate(event.target.value)} /></div>
+                      <div className="field"><label htmlFor={`edit-interview-type-${application.id}`}>Interview type</label><input id={`edit-interview-type-${application.id}`} maxLength={100} value={editInterviewType} onChange={event => setEditInterviewType(event.target.value)} placeholder="Interview, assessment, etc." /></div>
+                      <div className="field"><label htmlFor={`edit-interview-location-${application.id}`}>Interview location / link</label><input id={`edit-interview-location-${application.id}`} maxLength={500} value={editInterviewLocation} onChange={event => setEditInterviewLocation(event.target.value)} /></div>
+                    </div>
+                    <div className="field"><label htmlFor={`edit-notes-${application.id}`}>Private notes</label><textarea id={`edit-notes-${application.id}`} rows={3} maxLength={2000} value={editNotes} onChange={event => setEditNotes(event.target.value)} /></div>
+                    <div className="row">
+                      <button type="button" disabled={updatingIds.has(application.id)} onClick={() => void saveTrackingEdit(application.id)}>{updatingIds.has(application.id) ? 'Saving…' : 'Save tracking details'}</button>
+                      <button type="button" className="ghost" onClick={() => setEditingId(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" className="ghost" style={{ width: 'fit-content' }} onClick={() => beginTrackingEdit(application)}>Edit tracking details</button>
                 )}
                 {application.status === 'awaiting_approval' && <div className="warning"><strong>Action needed:</strong> Review and approve this application before submitting or handing it off.</div>}
               </article>

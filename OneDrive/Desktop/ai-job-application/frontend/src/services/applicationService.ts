@@ -81,6 +81,9 @@ export interface NewApplication {
   status: ApplicationStatus;
   notes?: string;
   jobListingId?: string;
+  applicationReference?: string;
+  followUpDate?: string;
+  interviewDates?: InterviewDate[];
 }
 
 export interface ApplicationUpdate {
@@ -88,6 +91,7 @@ export interface ApplicationUpdate {
   applicationReference?: string | null;
   notes?: string | null;
   followUpDate?: string | null;
+  interviewDates?: InterviewDate[];
   tailoredCvSuggestions?: Application['tailoredCvSuggestions'];
   coverLetterDraft?: string | null;
   applicationAnswers?: Record<string, string> | null;
@@ -106,7 +110,10 @@ export async function createApplication(input: NewApplication): Promise<Applicat
     job_title: input.jobTitle,
     source_url: input.sourceUrl || null,
     status: input.status,
-    notes: input.notes || null
+    notes: input.notes || null,
+    application_reference: input.applicationReference || null,
+    follow_up_date: input.followUpDate || null,
+    interview_dates: input.interviewDates || []
   });
   return mapApplication(response.data.data);
 }
@@ -121,6 +128,7 @@ export async function updateApplication(id: string, input: ApplicationUpdate): P
     ...(input.applicationReference !== undefined ? { application_reference: input.applicationReference } : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
     ...(input.followUpDate !== undefined ? { follow_up_date: input.followUpDate } : {}),
+    ...(input.interviewDates !== undefined ? { interview_dates: input.interviewDates } : {}),
     ...(input.tailoredCvSuggestions !== undefined ? { tailored_cv_suggestions: input.tailoredCvSuggestions } : {}),
     ...(input.coverLetterDraft !== undefined ? { cover_letter_draft: input.coverLetterDraft } : {}),
     ...(input.applicationAnswers !== undefined ? { application_answers: input.applicationAnswers } : {})

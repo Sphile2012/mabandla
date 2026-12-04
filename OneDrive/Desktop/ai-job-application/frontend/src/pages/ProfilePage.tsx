@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/authStore';
 import * as authService from '../services/authService';
 import type { JobSeekerProfile, ProfileDetails } from '../types';
 import { getApiError } from '../utils/apiError';
+import AddressFields, { type AddressLocation } from '../components/AddressFields';
 
 function toList(value: string): string[] {
   return value.split(',').map(item => item.trim()).filter(Boolean);
@@ -63,8 +64,7 @@ export default function ProfilePage() {
   const { user, profile, refreshMe, setProfile } = useAuthStore();
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [location, setLocation] = useState('');
-  const [province, setProvince] = useState('');
+  const [address, setAddress] = useState<AddressLocation>({ country: '', province: '', city: '', postalCode: '' });
   const [linkedIn, setLinkedIn] = useState('');
   const [portfolio, setPortfolio] = useState('');
   const [profilePhotoUrl, setProfilePhotoUrl] = useState('');
@@ -89,6 +89,7 @@ export default function ProfilePage() {
   const [availabilityDate, setAvailabilityDate] = useState('');
   const [workAuthorizationSa, setWorkAuthorizationSa] = useState(false);
   const [willingToRelocate, setWillingToRelocate] = useState(false);
+  const [profileVisibility, setProfileVisibility] = useState<'private' | 'public' | 'hidden_from_employer'>('private');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,8 +101,12 @@ export default function ProfilePage() {
     }
     if (profile) {
       const details = profile.profileDetails || {};
-      setLocation(details.location || '');
-      setProvince(details.province || '');
+      setAddress({
+        country: details.country || '',
+        province: details.province || '',
+        city: details.city || details.location || '',
+        postalCode: details.postalCode || ''
+      });
       setLinkedIn(details.linkedIn || '');
       setPortfolio(details.portfolio || '');
       setProfilePhotoUrl(details.profilePhotoUrl || '');
@@ -126,6 +131,7 @@ export default function ProfilePage() {
       setAvailabilityDate(profile.availabilityDate || '');
       setWorkAuthorizationSa(!!profile.workAuthorizationSa);
       setWillingToRelocate(!!profile.willingToRelocate);
+      setProfileVisibility(details.profileVisibility || 'private');
     }
   }, [user, profile]);
 
@@ -147,8 +153,11 @@ export default function ProfilePage() {
       const parseOptionalNumber = (value: string) => value.trim() ? Number(value) : null;
       const prefRes = await authService.updatePreferences({
         profileDetails: {
-          location: location.trim(),
-          province: province.trim(),
+          location: [address.city, address.province, address.country].filter(Boolean).join(', '),
+          country: address.country.trim(),
+          province: address.province.trim(),
+          city: address.city.trim(),
+          postalCode: address.postalCode.trim(),
           linkedIn: linkedIn.trim(),
           portfolio: portfolio.trim(),
           profilePhotoUrl,
@@ -158,7 +167,8 @@ export default function ProfilePage() {
           skills: toList(skills),
           qualifications: toList(qualifications),
           certifications: toList(certifications),
-          references: toList(references)
+          references: toList(references),
+          profileVisibility
         },
         preferredJobTitles: toList(preferredJobTitles),
         preferredLocations: toList(preferredLocations),
@@ -251,12 +261,22 @@ export default function ProfilePage() {
           <div className="field"><label htmlFor="fullName">Full name</label><input id="fullName" value={fullName} onChange={event => setFullName(event.target.value)} /></div>
           <div className="field"><label htmlFor="email">Email</label><input id="email" value={user?.email || ''} disabled /></div>
           <div className="field"><label htmlFor="phone">Phone number</label><input id="phone" value={phoneNumber} onChange={event => setPhoneNumber(event.target.value)} /></div>
-          <div className="field"><label htmlFor="location">City / location</label><input id="location" value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Johannesburg, Gauteng" /></div>
-          <div className="field"><label htmlFor="province">Province</label><select id="province" value={province} onChange={event => setProvince(event.target.value)}><option value="">Select province…</option>{['Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo', 'Mpumalanga', 'Northern Cape', 'North West', 'Western Cape'].map(item => <option key={item} value={item}>{item}</option>)}</select></div>
+          <AddressFields idPrefix="profile-address" value={address} onChange={setAddress} />
           <div className="field"><label htmlFor="linkedin">LinkedIn URL</label><input id="linkedin" value={linkedIn} onChange={event => setLinkedIn(event.target.value)} /></div>
           <div className="field"><label htmlFor="portfolio">Portfolio / website</label><input id="portfolio" value={portfolio} onChange={event => setPortfolio(event.target.value)} /></div>
         </div>
         <div className="field"><label htmlFor="summary">Professional summary</label><textarea id="summary" value={summary} onChange={event => setSummary(event.target.value)} rows={4} /></div>
+
+        <h2>Profile visibility</h2>
+        <div className="field">
+          <label htmlFor="profile-visibility">Who may discover this profile</label>
+          <select id="profile-visibility" value={profileVisibility} onChange={event => setProfileVisibility(event.target.value as 'private' | 'public' | 'hidden_from_employer')}>
+            <option value="private">Private — for AI preparation and job matching only</option>
+            <option value="public">Visible — allow verified employers to discover suitable profiles</option>
+            <option value="hidden_from_employer">Hidden from employers — keep profile private from recruiter discovery</option>
+          </select>
+          <small className="muted">This setting controls recruiter discovery only after employer sourcing is enabled. Talentra never exposes documents or contact details in a match summary.</small>
+        </div>
 
         <h2>Work experience</h2>
         <div className="field">

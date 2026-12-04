@@ -37,7 +37,7 @@ export async function extractCvWithAi(text: string): Promise<ExtractedCVData> {
           'Never invent, infer, improve, or complete personal facts, dates, achievements, skills, schools, employers, or qualifications.',
           'Use only facts explicitly present. Use empty strings, empty arrays, or omit unclear details.',
           'Return one JSON object with keys personalInfo, summary, workExperience, education, skills, qualifications, certifications, languages.',
-          'personalInfo keys: fullName, email, phone, location, province, linkedIn, portfolio.',
+          'personalInfo keys: fullName, email, phone, location, country, province, city, postalCode, linkedIn, portfolio.',
           'workExperience entries: jobTitle, companyName, location, startDate, endDate, isCurrent, description, achievements.',
           'education entries: institutionName, degreeType, fieldOfStudy, location, startDate, endDate, grade.'
         ].join(' ')
@@ -92,7 +92,10 @@ export async function extractCvWithAi(text: string): Promise<ExtractedCVData> {
       ...(readString(personal.email, 254) ? { email: readString(personal.email, 254) } : {}),
       ...(readString(personal.phone, 80) ? { phone: readString(personal.phone, 80) } : {}),
       ...(readString(personal.location, 200) ? { location: readString(personal.location, 200) } : {}),
+      ...(readString(personal.country, 100) ? { country: readString(personal.country, 100) } : {}),
       ...(readString(personal.province, 100) ? { province: readString(personal.province, 100) } : {}),
+      ...(readString(personal.city, 100) ? { city: readString(personal.city, 100) } : {}),
+      ...(readString(personal.postalCode, 20) ? { postalCode: readString(personal.postalCode, 20) } : {}),
       ...(readString(personal.linkedIn, 500) ? { linkedIn: readString(personal.linkedIn, 500) } : {}),
       ...(readString(personal.portfolio, 500) ? { portfolio: readString(personal.portfolio, 500) } : {})
     },

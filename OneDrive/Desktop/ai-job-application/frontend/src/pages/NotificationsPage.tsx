@@ -27,6 +27,9 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<MatchAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
 
   async function loadAlerts() {
     const response = await api.get('/api/notifications/matches');
@@ -57,6 +60,25 @@ export default function NotificationsPage() {
     }
   }
 
+  async function enableBrowserAlerts() {
+    if (typeof Notification === 'undefined') {
+      setBrowserPermission('unsupported');
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setBrowserPermission(permission);
+      if (permission === 'granted') {
+        new Notification('Talentra alerts enabled', {
+          body: 'You will be notified when a new verified job matches your profile.',
+          tag: 'talentra-alerts-enabled'
+        });
+      }
+    } catch {
+      setError('Browser notifications could not be enabled.');
+    }
+  }
+
   return (
     <div className="stack">
       <div className="page-header">
@@ -64,7 +86,15 @@ export default function NotificationsPage() {
           <h1>Match alerts</h1>
           <p className="muted">We notify you in the app when an open, manually verified job matches confirmed details in your profile or documents.</p>
         </div>
-        <button className="secondary" onClick={() => void markAllRead()} disabled={!items.some(item => !item.isRead)}>Mark all read</button>
+        <div className="row">
+          {browserPermission !== 'unsupported' && browserPermission !== 'granted' && (
+            <button className="secondary" onClick={() => void enableBrowserAlerts()}>
+              Enable browser alerts
+            </button>
+          )}
+          {browserPermission === 'granted' && <span className="badge success">Browser alerts enabled</span>}
+          <button className="secondary" onClick={() => void markAllRead()} disabled={!items.some(item => !item.isRead)}>Mark all read</button>
+        </div>
       </div>
 
       <div className="info"><Bell size={16} style={{ verticalAlign: 'text-bottom' }} /> Alerts refresh while you are signed in and when you return to the app. No email or off-app notification is sent.</div>

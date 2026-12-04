@@ -13,7 +13,10 @@ interface CvContent {
   email: string;
   phone: string;
   location: string;
+  country: string;
   province: string;
+  city: string;
+  postalCode: string;
   linkedIn: string;
   portfolio: string;
   summary: string;
@@ -81,7 +84,10 @@ function normalizeCv(value: unknown): CvContent {
     email: text(value.email, 254),
     phone: text(value.phone, 80),
     location: text(value.location, 200),
+    country: text(value.country, 100),
     province: text(value.province, 100),
+    city: text(value.city, 100),
+    postalCode: text(value.postalCode, 20),
     linkedIn: text(value.linkedIn, 500),
     portfolio: text(value.portfolio, 500),
     summary: text(value.summary),

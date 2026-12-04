@@ -39,13 +39,10 @@ npm run install:all
 
 #### Set Up Database
 
-1. Go to the SQL Editor in your Supabase dashboard
-2. Copy the SQL from `docs/database-schema.md`
-3. Run each section sequentially:
-   - Create tables
-   - Enable RLS policies
-   - Create indexes
-   - Create functions and triggers
+1. Use the timestamped SQL files in `supabase/migrations/` as the canonical schema.
+2. For a new project, apply migrations in filename order using the Supabase CLI or SQL Editor.
+3. For an existing project, check which migrations have already been applied and run only the missing ones. Back up the database first; do not rerun the initial schema migration.
+4. Confirm the latest role/security migrations have been applied before enabling employer or admin access. The backend `/ready` endpoint checks the required user-role schema and database connection.
 
 #### Set Up Storage Buckets
 
@@ -124,7 +121,7 @@ FRONTEND_URL=http://localhost:5173
 # From your Supabase project settings
 SUPABASE_URL=https://xxxxx.supabase.co
 SUPABASE_ANON_KEY=eyJxxxxx...
-SUPABASE_SERVICE_KEY=eyJxxxxx...
+SUPABASE_SERVICE_ROLE_KEY=eyJxxxxx...
 
 # Generate a secure random string
 JWT_SECRET=your_very_secure_random_string_here
@@ -400,8 +397,9 @@ For production database updates:
 
 1. Test SQL changes in development first
 2. Back up production database
-3. Run migrations during low-traffic periods
-4. Monitor application logs
+3. Apply only pending files from `supabase/migrations/` during low-traffic periods
+4. Verify the migration state and test the application against the updated schema
+5. Monitor application logs
 
 ## Monitoring
 

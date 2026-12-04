@@ -170,7 +170,7 @@ NODE_ENV=development
 # Supabase
 SUPABASE_URL=your_supabase_url
 SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_KEY=your_supabase_service_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 
 # JWT
 JWT_SECRET=your_jwt_secret
@@ -193,12 +193,16 @@ VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 
 4. Apply the SQL files in `supabase/migrations/` to your Supabase project in filename order. Use the Supabase SQL Editor (or your normal reviewed migration workflow). These migrations add private document buckets, confirmed CV extraction fields, verified-job controls, CV versions, match alerts, profile details, and payment records. Do not expose the service-role key in the frontend.
 
+   The latest location migration adds country and postal-code fields to job listings and employer profiles. Job seeker country, province/state, city and postal code are stored in the profile details JSON.
+
 5. In Supabase, open **Authentication → Sign In / Providers → Email** and disable email confirmation if you want password signup without verification emails. This changes the security posture of signup; use strong passwords and appropriate abuse controls.
 
 6. To enable Google sign-in:
    - Create a Google OAuth client in Google Cloud and add the Supabase callback URL shown on the Supabase Google provider page as an authorized redirect URI. For the current project it is `https://ybfuvqznjezdicmultkt.supabase.co/auth/v1/callback`.
    - Enter the client ID and secret directly in **Supabase → Authentication → Sign In / Providers → Google**, then enable Google.
    - Add your app callback (for local development, `http://localhost:5173/auth/callback`) to Supabase's allowed redirect URLs. Never put the Google client secret in frontend environment variables or chat.
+
+   To enable LinkedIn sign-in, create a LinkedIn OpenID Connect app, use the Supabase project's OAuth callback URL as its redirect URL, then enter the LinkedIn client ID and secret in **Supabase → Authentication → Sign In / Providers → LinkedIn (OIDC)** and enable the provider. Keep provider secrets in Supabase; the frontend only starts OAuth and must never contain a client secret. Add `http://localhost:5173/auth/callback` to the allowed redirect URLs.
 
 7. For AI CV extraction, interview practice, CV tailoring, or cover-letter drafting, configure `OPENAI_API_KEY` on the backend only. CV tailoring and cover-letter drafting send personal CV/profile information to the configured AI provider only after the user explicitly consents in the UI. Local ATS checklist analysis does not send CV content to the AI provider.
 

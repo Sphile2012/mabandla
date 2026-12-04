@@ -236,7 +236,7 @@ export default function ApplicationsPage() {
             <strong>Guided hand-off</strong>
             <p className="muted">Open the original listing, then complete and record the application yourself in the tracker.</p>
             {app.sourceUrl
-              ? <a className="btn secondary" href={app.sourceUrl} target="_blank" rel="noreferrer">Open employer listing</a>
+              ? <a className="btn secondary" href={app.sourceUrl} target="_blank" rel="noopener noreferrer">Continue to application website</a>
               : <span className="muted">No employer listing URL is attached.</span>}
           </div>
         </div>

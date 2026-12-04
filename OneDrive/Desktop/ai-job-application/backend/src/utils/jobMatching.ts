@@ -7,6 +7,10 @@ export interface MatchedJob {
   title: string;
   companyName: string;
   location: string;
+  country: string | null;
+  province: string | null;
+  city: string | null;
+  postalCode: string | null;
   description: string;
   sourceName: string;
   sourceUrl: string;
@@ -24,8 +28,10 @@ interface JobRow {
   company_name: string;
   description: string | null;
   location: string | null;
+  country: string | null;
   city: string | null;
   province: string | null;
+  postal_code: string | null;
   source_name: string;
   source_url: string;
   requirements: string[] | null;
@@ -101,7 +107,7 @@ function computeMatch(
   const preferredLocations = Array.isArray(profile?.preferred_locations)
     ? profile.preferred_locations.filter((item): item is string => typeof item === 'string')
     : [];
-  const jobLocation = [job.location, job.city, job.province].filter(Boolean).join(' ');
+  const jobLocation = [job.location, job.city, job.province, job.country, job.postal_code].filter(Boolean).join(' ');
   const locationMatches = preferredLocations.some((location) =>
     containsPhrase(jobLocation, location) || containsPhrase(location, jobLocation)
   );
@@ -127,7 +133,11 @@ function computeMatch(
     id: job.id,
     title: job.title,
     companyName: job.company_name,
-    location: job.location || [job.city, job.province].filter(Boolean).join(', ') || 'Location not specified',
+    location: job.location || [job.city, job.province, job.country, job.postal_code].filter(Boolean).join(', ') || 'Location not specified',
+    country: job.country,
+    province: job.province,
+    city: job.city,
+    postalCode: job.postal_code,
     description: job.description || '',
     sourceName: job.source_name,
     sourceUrl: job.source_url,
@@ -151,7 +161,7 @@ export async function calculateJobMatches(userId: string): Promise<MatchedJob[]>
       .eq('user_id', userId)
       .eq('extraction_confirmed', true),
     supabase.from('job_listings')
-      .select('id, title, company_name, description, location, city, province, source_name, source_url, requirements, responsibilities, work_arrangement, employment_type, experience_level, closing_date, is_active, is_verified')
+      .select('id, title, company_name, description, location, country, city, province, postal_code, source_name, source_url, requirements, responsibilities, work_arrangement, employment_type, experience_level, closing_date, is_active, is_verified')
       .eq('is_active', true)
       .eq('is_verified', true)
       .not('source_name', 'is', null)

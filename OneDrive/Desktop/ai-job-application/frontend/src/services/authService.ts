@@ -1,6 +1,6 @@
 import api from '../lib/api';
 import type { ApiResponse, JobSeekerProfile, User } from '../types';
-import { isFrontendSupabaseConfigured, supabase } from '../lib/supabase';
+import { isFrontendSupabaseConfigured, supabase, supabaseAnonKey, supabaseUrl } from '../lib/supabase';
 
 export interface AuthPayload {
   user: User;
@@ -9,7 +9,12 @@ export interface AuthPayload {
   emailConfirmationRequired?: boolean;
 }
 
-export async function register(payload: { email: string; password: string; fullName: string }) {
+export async function register(payload: {
+  email: string;
+  password: string;
+  fullName: string;
+  role?: 'jobseeker' | 'employer';
+}) {
   const res = await api.post<ApiResponse<AuthPayload>>('/api/auth/register', payload);
   return res.data;
 }
@@ -55,16 +60,20 @@ export async function resendConfirmation(email: string) {
 }
 
 async function ensureSocialProviderEnabled(provider: 'google' | 'linkedin_oidc', label: string) {
-  const settingsUrl = `${import.meta.env.VITE_SUPABASE_URL as string}/auth/v1/settings`;
-  try {
-    const response = await fetch(settingsUrl);
-    if (!response.ok) return;
-    const settings = await response.json();
-    if (settings?.external?.[provider] === false || settings?.external?.[provider] === null) {
-      throw new Error(`${label} sign-in is not enabled in Supabase. Enable the provider and add its OAuth credentials.`);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith(`${label} sign-in is not enabled`)) throw error;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Supabase sign-in is not configured. Add the Supabase URL and anon key.');
+  }
+
+  const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+    headers: { apikey: supabaseAnonKey }
+  });
+  if (!response.ok) {
+    throw new Error(`Unable to verify ${label} sign-in settings (HTTP ${response.status}).`);
+  }
+
+  const settings: { external?: Record<string, boolean | null> } = await response.json();
+  if (settings.external?.[provider] !== true) {
+    throw new Error(`${label} sign-in is not enabled in Supabase. Enable the provider and add its OAuth credentials.`);
   }
 }
 

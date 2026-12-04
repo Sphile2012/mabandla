@@ -128,11 +128,7 @@ export default function PricingPage() {
             <div key={plan.id} className="card stack card-3d">
               <span className="eyebrow">{plan.name}</span>
               <h2>R{plan.amount}<small> / month</small></h2>
-              <p className="muted">{plan.id === 'starter'
-                ? 'More job searches and saved opportunities.'
-                : plan.id === 'career_plus'
-                  ? 'CV tailoring, enhanced reminders, and career tools.'
-                  : 'Advanced AI interview and career preparation tools.'}</p>
+              <p className="muted">Monthly Talentra subscription billed securely through PayFast. Your selected plan activates after the server verifies the payment notification.</p>
               <button type="button" className={isCurrent ? 'secondary' : ''} disabled={loading || isCurrent || Boolean(checkoutPlan)} onClick={() => void checkout(plan.id)}>
                 {isCurrent ? <><BadgeCheck size={16} /> Current plan</> : <><CreditCard size={16} /> {checkoutPlan === plan.id ? 'Connecting to PayFast…' : 'Subscribe with PayFast'}</>}
               </button>

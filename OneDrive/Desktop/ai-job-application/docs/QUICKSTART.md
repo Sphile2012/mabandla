@@ -33,7 +33,8 @@ cd backend
 cp .env.example .env
 # Edit with your values:
 # - SUPABASE_URL
-# - SUPABASE_SERVICE_KEY
+# - SUPABASE_ANON_KEY
+# - SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SERVICE_KEY)
 # - JWT_SECRET (generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 # - OPENAI_API_KEY
 ```

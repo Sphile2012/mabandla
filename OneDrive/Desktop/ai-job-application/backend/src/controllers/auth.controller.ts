@@ -33,7 +33,8 @@ function mapUser(row: any): User {
     updatedAt: row.updated_at,
     lastLogin: row.last_login ?? null,
     isActive: row.is_active ?? true,
-    accountType: row.account_type ?? 'free'
+    accountType: row.account_type ?? 'free',
+    role: row.role ?? 'jobseeker'
   };
 }
 
@@ -101,7 +102,12 @@ function sanitizeName(value: unknown): string | null {
   return trimmed.length ? trimmed : null;
 }
 
-async function ensureUserAndProfile(authUser: { id: string; email?: string | null }, fullName?: string | null, phoneNumber?: string | null) {
+async function ensureUserAndProfile(
+  authUser: { id: string; email?: string | null },
+  fullName?: string | null,
+  phoneNumber?: string | null,
+  newUserRole: 'jobseeker' | 'employer' = 'jobseeker'
+) {
   const email = authUser.email || '';
   const now = new Date().toISOString();
   const safeFullName = sanitizeName(fullName);
@@ -130,7 +136,8 @@ async function ensureUserAndProfile(authUser: { id: string; email?: string | nul
         updated_at: now,
         last_login: now,
         is_active: true,
-        account_type: 'free'
+        account_type: 'free',
+        role: newUserRole
       })
       .select('*')
       .single();
@@ -218,6 +225,10 @@ async function ensureUserAndProfile(authUser: { id: string; email?: string | nul
 
 export async function register(req: Request, res: Response) {
   const { email, password, fullName, phoneNumber } = req.body || {};
+  const requestedRole = req.body?.role;
+  if (requestedRole !== undefined && requestedRole !== 'jobseeker' && requestedRole !== 'employer') {
+    throw new AppError(400, 'Choose a valid account type', 'VALIDATION_ERROR', 'role');
+  }
 
   if (!email || typeof email !== 'string' || !isValidEmail(email)) {
     throw new AppError(400, 'A valid email address is required', 'VALIDATION_ERROR', 'email');
@@ -255,9 +266,14 @@ export async function register(req: Request, res: Response) {
     throw new AppError(status, message);
   }
 
-  const { userRow } = await ensureUserAndProfile(created.user, normalizedName, normalizedPhone);
+  const { userRow } = await ensureUserAndProfile(
+    created.user,
+    normalizedName,
+    normalizedPhone,
+    requestedRole === 'employer' ? 'employer' : 'jobseeker'
+  );
   const user = mapUser(userRow);
-  const token = signToken({ id: user.id, email: user.email });
+  const token = signToken({ id: user.id, email: user.email, role: user.role });
 
   res.status(201).json({
     success: true,
@@ -322,7 +338,7 @@ export async function login(req: Request, res: Response) {
 
   const { userRow } = await ensureUserAndProfile(data.user);
   const user = mapUser(userRow);
-  const token = signToken({ id: user.id, email: user.email });
+  const token = signToken({ id: user.id, email: user.email, role: user.role });
 
   res.json({
     success: true,
@@ -353,7 +369,7 @@ export async function oauthGoogle(req: Request, res: Response) {
   const fullName = sanitizeName(data.user.user_metadata?.full_name || data.user.user_metadata?.name);
   const { userRow } = await ensureUserAndProfile(data.user, fullName);
   const user = mapUser(userRow);
-  const token = signToken({ id: user.id, email: user.email });
+  const token = signToken({ id: user.id, email: user.email, role: user.role });
 
   res.json({
     success: true,

@@ -5,13 +5,17 @@ import { getApiError } from '../utils/apiError';
 import type { JobListing, ProfileDetails } from '../types';
 import { getVerifiedJobs } from '../services/jobService';
 import { useAuthStore } from '../store/authStore';
+import AddressFields, { type AddressLocation } from '../components/AddressFields';
 
 interface CvContent {
   fullName: string;
   email: string;
   phone: string;
   location: string;
+  country: string;
   province: string;
+  city: string;
+  postalCode: string;
   linkedIn: string;
   portfolio: string;
   summary: string;
@@ -89,7 +93,10 @@ function contentFromProfile(user: { fullName: string | null; email: string; phon
     email: user?.email || '',
     phone: user?.phoneNumber || '',
     location: details?.location || '',
+    country: details?.country || '',
     province: details?.province || '',
+    city: details?.city || details?.location || '',
+    postalCode: details?.postalCode || '',
     linkedIn: details?.linkedIn || '',
     portfolio: details?.portfolio || '',
     summary: details?.summary || '',
@@ -108,7 +115,10 @@ function contentToEditor(content: CvContent) {
     email: content.email || '',
     phone: content.phone || '',
     location: content.location || '',
+    country: content.country || '',
     province: content.province || '',
+    city: content.city || content.location || '',
+    postalCode: content.postalCode || '',
     linkedIn: content.linkedIn || '',
     portfolio: content.portfolio || '',
     summary: content.summary || '',
@@ -131,8 +141,7 @@ export default function CareerToolsPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [location, setLocation] = useState('');
-  const [province, setProvince] = useState('');
+  const [address, setAddress] = useState<AddressLocation>({ country: '', province: '', city: '', postalCode: '' });
   const [linkedIn, setLinkedIn] = useState('');
   const [portfolio, setPortfolio] = useState('');
   const [summary, setSummary] = useState('');
@@ -155,8 +164,12 @@ export default function CareerToolsPage() {
     setFullName(editor.fullName);
     setEmail(editor.email);
     setPhone(editor.phone);
-    setLocation(editor.location);
-    setProvince(editor.province);
+    setAddress({
+      country: editor.country,
+      province: editor.province,
+      city: editor.city || editor.location,
+      postalCode: editor.postalCode
+    });
     setLinkedIn(editor.linkedIn);
     setPortfolio(editor.portfolio);
     setSummary(editor.summary);
@@ -200,7 +213,13 @@ export default function CareerToolsPage() {
 
   function currentContent(): CvContent {
     return {
-      fullName, email, phone, location, province, linkedIn, portfolio, summary,
+      fullName, email, phone,
+      location: [address.city, address.province, address.country].filter(Boolean).join(', '),
+      country: address.country,
+      province: address.province,
+      city: address.city,
+      postalCode: address.postalCode,
+      linkedIn, portfolio, summary,
       skills: listText(skills),
       qualifications: listText(qualifications),
       certifications: listText(certifications),
@@ -274,7 +293,7 @@ export default function CareerToolsPage() {
   }
 
   const selectedJob = jobs.find(job => job.id === targetJobId);
-  const profileLocation = [location, province].filter(Boolean).join(', ');
+  const profileLocation = [address.city, address.province, address.country].filter(Boolean).join(', ');
   const linkedInHeadline = `${fullName || 'Career professional'} | ${preferredTitle(fullName, skills)} | ${profileLocation || 'Open to opportunities'}`;
   const linkedInAbout = summary || `Results-focused ${preferredTitle(fullName, skills).toLowerCase()}${skills ? ` with experience across ${skills.split(',').slice(0, 4).join(', ')}` : ''}${profileLocation ? ` based in ${profileLocation}` : ''}. Add a summary based on your real experience and achievements.`;
 
@@ -345,8 +364,7 @@ export default function CareerToolsPage() {
             <div className="field"><label htmlFor="cv-full-name">Full name</label><input id="cv-full-name" value={fullName} onChange={event => setFullName(event.target.value)} /></div>
             <div className="field"><label htmlFor="cv-email">Email</label><input id="cv-email" type="email" value={email} onChange={event => setEmail(event.target.value)} /></div>
             <div className="field"><label htmlFor="cv-phone">Phone</label><input id="cv-phone" value={phone} onChange={event => setPhone(event.target.value)} /></div>
-            <div className="field"><label htmlFor="cv-location">City / location</label><input id="cv-location" value={location} onChange={event => setLocation(event.target.value)} /></div>
-            <div className="field"><label htmlFor="cv-province">Province</label><input id="cv-province" value={province} onChange={event => setProvince(event.target.value)} /></div>
+            <AddressFields idPrefix="builder-address" value={address} onChange={setAddress} />
             <div className="field"><label htmlFor="cv-linkedin">LinkedIn</label><input id="cv-linkedin" value={linkedIn} onChange={event => setLinkedIn(event.target.value)} /></div>
             <div className="field"><label htmlFor="cv-portfolio">Portfolio / website</label><input id="cv-portfolio" value={portfolio} onChange={event => setPortfolio(event.target.value)} /></div>
           </div>
@@ -367,7 +385,7 @@ export default function CareerToolsPage() {
             <div className="cv-print-area stack">
               <header className="cv-print-header">
                 <h1>{fullName || 'Your name'}</h1>
-                <p>{[email, phone, location, province, linkedIn, portfolio].filter(Boolean).join(' · ')}</p>
+                <p>{[email, phone, address.city, address.province, address.country, address.postalCode, linkedIn, portfolio].filter(Boolean).join(' · ')}</p>
               </header>
               {summary && <section><h2>Professional Summary</h2><p>{summary}</p></section>}
               {experience && <section><h2>Work Experience</h2>{parseExperience(experience).map((entry, index) => <div key={`${entry.jobTitle}-${index}`}><h3>{String(entry.jobTitle)} · {String(entry.companyName)}</h3><p className="muted">{String(entry.startDate)}{entry.isCurrent ? ' – Present' : entry.endDate ? ` – ${String(entry.endDate)}` : ''}</p><p>{String(entry.description)}</p></div>)}</section>}

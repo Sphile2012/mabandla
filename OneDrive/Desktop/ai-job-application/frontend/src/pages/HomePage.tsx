@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { ArrowRight, Check, MapPin, Search, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Search, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
-import LocationAutocomplete from '../components/LocationAutocomplete';
+import AddressFields, { type AddressLocation } from '../components/AddressFields';
 
 export default function HomePage() {
   const { user } = useAuthStore();
-  const [location, setLocation] = useState('');
+  const [address, setAddress] = useState<AddressLocation>({ country: '', province: '', city: '', postalCode: '' });
   const jobsPath = user ? '/jobs' : '/register';
   const popular = ['Remote', 'Data & AI', 'Design', 'Engineering', 'Marketing'];
   const matchRows = [
@@ -15,12 +15,6 @@ export default function HomePage() {
     ['Prototyping', 'Good', 70],
     ['Case studies', 'Gap', 35],
   ] as const;
-  const featuredJobs = [
-    ['M', 'Machine Learning Engineer', 'Cape Town · Hybrid', 'Full-time', 'Python', 'MLOps', '#E9EAFB'],
-    ['P', 'Product Designer', 'Remote', 'Full-time', 'Figma', 'Design systems', '#D6F26B'],
-    ['D', 'Data Analyst', 'Johannesburg · On-site', 'Contract', 'SQL', 'Dashboards', '#FBE3D6'],
-    ['F', 'Frontend Developer', 'Cape Town · Hybrid', 'Full-time', 'React', 'TypeScript', '#D5ECE8'],
-  ];
 
   return (
     <div className="talentra-home">
@@ -35,9 +29,12 @@ export default function HomePage() {
               <input id="role-search" name="q" type="text" placeholder="e.g. Product designer" />
             </div>
             <div className="talentra-search-field location-field">
-              <label htmlFor="location-search">Location</label>
-              <LocationAutocomplete id="location-search" name="location" value={location} onChange={setLocation} placeholder="Type a city or province" />
+              <AddressFields idPrefix="home-address" value={address} onChange={setAddress} compact />
             </div>
+            <input type="hidden" name="country" value={address.country} />
+            <input type="hidden" name="province" value={address.province} />
+            <input type="hidden" name="city" value={address.city} />
+            <input type="hidden" name="postalCode" value={address.postalCode} />
             <button type="submit"><Search size={18} /> Search jobs</button>
           </form>
           <div className="popular-searches"><span>Popular:</span>{popular.map(item => <Link key={item} to={jobsPath}>{item}</Link>)}</div>
@@ -81,24 +78,31 @@ export default function HomePage() {
       </section>
 
       <section className="jobs-section" id="jobs">
-        <div className="jobs-heading"><div><span>Fresh roles</span><h2>Featured jobs</h2></div><Link to={jobsPath}>Browse all jobs <ArrowRight size={18} /></Link></div>
-        <div className="featured-grid">
-          {featuredJobs.map(([initial, title, location, type, skill1, skill2, color]) => (
-            <Link key={title} to={jobsPath} className="featured-job">
-              <div className="job-card-top">
-                <div className="job-company"><i style={{ background: color }}>{initial}</i><div><strong>{title}</strong><span>Company name</span></div></div>
-                <b>Match score</b>
-              </div>
-              <div className="job-tags"><span>{type}</span><span>{skill1}</span><span>{skill2}</span></div>
-              <div className="job-location"><MapPin size={16} /> {location}</div>
-            </Link>
-          ))}
+        <div className="jobs-heading"><div><span>Verified opportunities</span><h2>Search real roles</h2></div><Link to={jobsPath}>Browse all jobs <ArrowRight size={18} /></Link></div>
+        <div className="card stack">
+          <p className="muted" style={{ margin: 0 }}>Talentra does not publish invented companies or sample vacancies. Sign in or create a profile to search verified database listings and clearly labeled external opportunities.</p>
         </div>
+      </section>
+
+      <section className="employer-callout" id="employers">
+        <div>
+          <span>For employers</span>
+          <h2>Build a clearer, fairer hiring process.</h2>
+          <p>Create an employer workspace to submit company details for review, post roles, and manage your vacancies.</p>
+        </div>
+        <Link to="/register?role=employer" className="btn">Create employer account <ArrowRight size={17} /></Link>
       </section>
 
       <section className="category-section" id="categories">
         <div className="section-heading"><span>Explore roles</span><h2>Browse by category</h2></div>
-        <div className="category-grid">{['Technology', 'Design', 'Data & AI', 'Marketing', 'Finance', 'Operations'].map(category => <Link key={category} to={jobsPath}>{category}<ArrowRight size={17} /></Link>)}</div>
+        <div className="category-grid">{[
+          'Matric & no-experience',
+          'Internships & learnerships',
+          'Security jobs',
+          'Government vacancies',
+          'Technology & IT',
+          'Remote jobs'
+        ].map(category => <Link key={category} to={jobsPath}>{category}<ArrowRight size={17} /></Link>)}</div>
       </section>
     </div>
   );

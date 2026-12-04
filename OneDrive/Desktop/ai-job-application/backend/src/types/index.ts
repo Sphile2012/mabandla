@@ -105,6 +105,7 @@ export interface User {
   lastLogin: string | null;
   isActive: boolean;
   accountType: 'free' | 'basic' | 'premium';
+  role: 'jobseeker' | 'employer' | 'admin';
 }
 
 export interface JobSeekerProfile {
@@ -157,7 +158,10 @@ export interface ExtractedCVData {
     email?: string;
     phone?: string;
     location?: string;
+    country?: string;
     province?: string;
+    city?: string;
+    postalCode?: string;
     linkedIn?: string;
     portfolio?: string;
   };
@@ -189,7 +193,10 @@ export interface ExtractedCVData {
 
 export interface ProfileDetails {
   location?: string;
+  country?: string;
   province?: string;
+  city?: string;
+  postalCode?: string;
   linkedIn?: string;
   portfolio?: string;
   profilePhotoUrl?: string;
@@ -200,6 +207,7 @@ export interface ProfileDetails {
   qualifications?: string[];
   certifications?: string[];
   references?: string[];
+  profileVisibility?: 'private' | 'public' | 'hidden_from_employer';
 }
 
 export interface WorkExperience {
@@ -257,8 +265,10 @@ export interface JobListing {
   companyName: string;
   companyWebsite: string | null;
   location: string;
+  country: string | null;
   province: string | null;
   city: string | null;
+  postalCode: string | null;
   isRemote: boolean;
   workArrangement: string | null;
   employmentType: string;

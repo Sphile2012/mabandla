@@ -11,7 +11,7 @@ interface AuthState {
   initialized: boolean;
   initialize: () => Promise<void>;
   login: (email: string, password: string) => Promise<string | undefined>;
-  register: (email: string, password: string, fullName: string) => Promise<{ message?: string; emailConfirmationRequired?: boolean }>;
+  register: (email: string, password: string, fullName: string, role?: 'jobseeker' | 'employer') => Promise<{ message?: string; emailConfirmationRequired?: boolean }>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
   setProfile: (profile: JobSeekerProfile | null) => void;
@@ -62,10 +62,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  register: async (email, password, fullName) => {
+  register: async (email, password, fullName, role = 'jobseeker') => {
     set({ loading: true, error: null });
     try {
-      const res = await authService.register({ email, password, fullName });
+      const res = await authService.register({ email, password, fullName, role });
       if (!res.success || !res.data) throw new Error(res.error || 'Registration failed');
       localStorage.setItem('auth_token', res.data.token);
       set({ token: res.data.token, user: res.data.user, loading: false });

@@ -4,6 +4,7 @@ import api from '../lib/api';
 import type { Document, ExtractedCVData } from '../types';
 import { getApiError } from '../utils/apiError';
 import { useAuthStore } from '../store/authStore';
+import AddressFields, { type AddressLocation } from '../components/AddressFields';
 
 type DocumentRow = Record<string, unknown>;
 
@@ -97,8 +98,7 @@ export default function DocumentsPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [location, setLocation] = useState('');
-  const [province, setProvince] = useState('');
+  const [address, setAddress] = useState<AddressLocation>({ country: '', province: '', city: '', postalCode: '' });
   const [linkedIn, setLinkedIn] = useState('');
   const [portfolio, setPortfolio] = useState('');
   const [summary, setSummary] = useState('');
@@ -126,8 +126,12 @@ export default function DocumentsPage() {
     setFullName(extracted?.personalInfo?.fullName || '');
     setEmail(extracted?.personalInfo?.email || '');
     setPhone(extracted?.personalInfo?.phone || '');
-    setLocation(extracted?.personalInfo?.location || '');
-    setProvince(extracted?.personalInfo?.province || '');
+    setAddress({
+      country: extracted?.personalInfo?.country || '',
+      province: extracted?.personalInfo?.province || '',
+      city: extracted?.personalInfo?.city || extracted?.personalInfo?.location || '',
+      postalCode: extracted?.personalInfo?.postalCode || ''
+    });
     setLinkedIn(extracted?.personalInfo?.linkedIn || '');
     setPortfolio(extracted?.personalInfo?.portfolio || '');
     setSummary(extracted?.summary || '');
@@ -177,8 +181,11 @@ export default function DocumentsPage() {
         fullName: fullName.trim(),
         email: email.trim(),
         phone: phone.trim(),
-        location: location.trim(),
-        province: province.trim(),
+        location: [address.city, address.province, address.country].filter(Boolean).join(', '),
+        country: address.country.trim(),
+        province: address.province.trim(),
+        city: address.city.trim(),
+        postalCode: address.postalCode.trim(),
         linkedIn: linkedIn.trim(),
         portfolio: portfolio.trim()
       },
@@ -250,6 +257,7 @@ export default function DocumentsPage() {
         <div className="row">
           <select aria-label="Document type" value={documentType} onChange={event => setDocumentType(event.target.value as Document['documentType'])}>
             <option value="cv">CV</option>
+            <option value="cover_letter">Cover letter</option>
             <option value="certificate">Certificate</option>
             <option value="transcript">Transcript</option>
             <option value="license">License</option>
@@ -301,15 +309,16 @@ export default function DocumentsPage() {
         <div className="card stack">
           <h2>Review extracted details</h2>
           {!selected ? <p className="muted">Upload or select a document to review its suggested details.</p> : (
-            <>
+            selected.documentType === 'cover_letter' ? (
+              <div className="info">Cover letters are stored privately as documents. Talentra does not extract CV profile fields from them or send them to the AI provider.</div>
+            ) : <>
               {selected.extractionError && <div className="warning">{selected.extractionError}</div>}
               <div className="info">Correct these suggestions before confirming. Only confirmed skills and qualifications affect your job matches and alerts.</div>
               <div className="grid2">
                 <div className="field"><label htmlFor="cv-name">Full name</label><input id="cv-name" value={fullName} onChange={event => setFullName(event.target.value)} /></div>
                 <div className="field"><label htmlFor="cv-email">Email</label><input id="cv-email" type="email" value={email} onChange={event => setEmail(event.target.value)} /></div>
                 <div className="field"><label htmlFor="cv-phone">Phone</label><input id="cv-phone" value={phone} onChange={event => setPhone(event.target.value)} /></div>
-                <div className="field"><label htmlFor="cv-location">Location</label><input id="cv-location" value={location} onChange={event => setLocation(event.target.value)} /></div>
-                <div className="field"><label htmlFor="cv-province">Province</label><select id="cv-province" value={province} onChange={event => setProvince(event.target.value)}><option value="">Select province…</option>{['Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo', 'Mpumalanga', 'Northern Cape', 'North West', 'Western Cape'].map(item => <option key={item} value={item}>{item}</option>)}</select></div>
+                <AddressFields idPrefix="cv-address" value={address} onChange={setAddress} />
                 <div className="field"><label htmlFor="cv-linkedin">LinkedIn URL</label><input id="cv-linkedin" value={linkedIn} onChange={event => setLinkedIn(event.target.value)} /></div>
                 <div className="field"><label htmlFor="cv-portfolio">Portfolio URL</label><input id="cv-portfolio" value={portfolio} onChange={event => setPortfolio(event.target.value)} /></div>
               </div>

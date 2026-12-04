@@ -285,12 +285,22 @@ export async function upsertPreferences(req: AuthenticatedRequest, res: Response
     }
     const input = value as Record<string, unknown>;
     const details: ProfileDetails = {};
-    for (const key of ['location', 'province', 'linkedIn', 'portfolio', 'profilePhotoUrl', 'summary'] as const) {
+    for (const key of ['location', 'country', 'province', 'city', 'postalCode', 'linkedIn', 'portfolio', 'profilePhotoUrl', 'summary'] as const) {
       const field = input[key];
       if (field !== undefined && typeof field !== 'string') {
         throw new AppError(400, `${key} must be a string`, 'VALIDATION_ERROR', key);
       }
-      if (typeof field === 'string') details[key] = field.trim().slice(0, key === 'summary' ? 2000 : key === 'province' ? 100 : 500);
+      if (typeof field === 'string') {
+        const limit = key === 'summary' ? 2000 : ['country', 'province', 'city', 'postalCode'].includes(key) ? 100 : 500;
+        details[key] = field.trim().slice(0, limit);
+      }
+    }
+    if (input.profileVisibility !== undefined) {
+      if (typeof input.profileVisibility !== 'string'
+        || !['private', 'public', 'hidden_from_employer'].includes(input.profileVisibility)) {
+        throw new AppError(400, 'Profile visibility must be private, public, or hidden_from_employer', 'VALIDATION_ERROR', 'profileVisibility');
+      }
+      details.profileVisibility = input.profileVisibility as ProfileDetails['profileVisibility'];
     }
     for (const key of ['skills', 'qualifications', 'certifications', 'references'] as const) {
       const field = input[key];

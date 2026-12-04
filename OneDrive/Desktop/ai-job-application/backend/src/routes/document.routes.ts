@@ -53,7 +53,10 @@ function normalizeExtractedData(value: unknown): ExtractedCVData {
       ...(cleanText(personal.email, 254) ? { email: cleanText(personal.email, 254) } : {}),
       ...(cleanText(personal.phone, 80) ? { phone: cleanText(personal.phone, 80) } : {}),
       ...(cleanText(personal.location, 200) ? { location: cleanText(personal.location, 200) } : {}),
+      ...(cleanText(personal.country, 100) ? { country: cleanText(personal.country, 100) } : {}),
       ...(cleanText(personal.province, 100) ? { province: cleanText(personal.province, 100) } : {}),
+      ...(cleanText(personal.city, 100) ? { city: cleanText(personal.city, 100) } : {}),
+      ...(cleanText(personal.postalCode, 20) ? { postalCode: cleanText(personal.postalCode, 20) } : {}),
       ...(cleanText(personal.linkedIn, 500) ? { linkedIn: cleanText(personal.linkedIn, 500) } : {}),
       ...(cleanText(personal.portfolio, 500) ? { portfolio: cleanText(personal.portfolio, 500) } : {})
     },
@@ -76,11 +79,14 @@ async function populateProfileFromConfirmedCv(userId: string, data: ExtractedCVD
 
   const current = isRecord(profile?.profile_details) ? profile.profile_details : {};
   const details: ProfileDetails = { ...current } as ProfileDetails;
-  const fillText = (key: 'location' | 'province' | 'linkedIn' | 'portfolio' | 'summary', value: string | undefined) => {
+  const fillText = (key: 'location' | 'country' | 'province' | 'city' | 'postalCode' | 'linkedIn' | 'portfolio' | 'summary', value: string | undefined) => {
     if (!cleanText(current[key]) && value) details[key] = value;
   };
   fillText('location', data.personalInfo?.location);
+  fillText('country', data.personalInfo?.country);
   fillText('province', data.personalInfo?.province);
+  fillText('city', data.personalInfo?.city);
+  fillText('postalCode', data.personalInfo?.postalCode);
   fillText('linkedIn', data.personalInfo?.linkedIn);
   fillText('portfolio', data.personalInfo?.portfolio);
   fillText('summary', data.summary);
@@ -149,11 +155,15 @@ router.post('/', upload.single('file'), async (req: AuthenticatedRequest, res, n
     const documentType = String(req.body.documentType || 'other');
     const allowedTypes = new Set(['cv', 'certificate', 'transcript', 'license', 'portfolio', 'reference', 'cover_letter', 'other']);
     if (!allowedTypes.has(documentType)) throw new AppError(400, 'Invalid document type');
-    const extraction = await extractDocumentData(req.file.buffer, req.file.mimetype);
     const aiConsent = req.body.consentAiProcessing === 'true';
-    const extractedData = normalizeExtractedData(aiConsent && extraction.text
-      ? await extractCvWithAi(extraction.text)
-      : extraction.data);
+    const extraction = documentType === 'cover_letter'
+      ? { data: {}, text: '', error: null }
+      : await extractDocumentData(req.file.buffer, req.file.mimetype);
+    const extractedData = documentType === 'cover_letter'
+      ? {}
+      : normalizeExtractedData(aiConsent && extraction.text
+        ? await extractCvWithAi(extraction.text)
+        : extraction.data);
 
     const bucket = documentType === 'cv' ? 'cvs' : 'documents';
     const extension = req.file.originalname.includes('.') ? req.file.originalname.split('.').pop() : 'bin';

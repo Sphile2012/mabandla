@@ -18,7 +18,7 @@ export default function LoginPage() {
     setLocalError(null);
     try {
       await login(email.trim(), password);
-      navigate('/dashboard', { replace: true });
+      navigate('/jobs', { replace: true });
     } catch (error: any) {
       setLocalError(error?.message || 'Could not log in.');
     }
@@ -50,7 +50,7 @@ export default function LoginPage() {
     <div className="auth-wrap">
       <div className="card stack" style={{ width: '100%', maxWidth: 480 }}>
         <h1>Log in</h1>
-        <p className="muted">Sign in with email and password or use a connected account. Indeed and PNet are job-listing sources and do not provide sign-in here.</p>
+        <p className="muted">Sign in with email and password or use a connected account.</p>
         {localError && <div className="error">{localError}</div>}
         <form className="stack" onSubmit={onSubmit}>
           <div className="field">

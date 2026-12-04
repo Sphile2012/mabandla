@@ -104,11 +104,14 @@ function localExtract(text: string): ExtractedCVData {
   const nameCandidate = nonEmptyLines.slice(0, 8).find((line) =>
     /^[A-Z][A-Za-z'-]+(?:\s+[A-Z][A-Za-z'-]+){1,4}$/.test(line)
   );
-  const locationTerms = [
-    'Johannesburg', 'Cape Town', 'Durban', 'Pretoria', 'Gqeberha', 'Port Elizabeth',
-    'Bloemfontein', 'East London', 'Polokwane', 'Mbombela', 'Kimberley', 'South Africa'
+  const cities = [
+    'Johannesburg', 'Sandton', 'Soweto', 'Pretoria', 'Centurion', 'Cape Town', 'Stellenbosch',
+    'George', 'Durban', 'Pietermaritzburg', 'Bloemfontein', 'Gqeberha', 'Port Elizabeth',
+    'East London', 'Polokwane', 'Mbombela', 'Kimberley', 'Rustenburg'
   ];
-  const location = locationTerms.find((place) => containsTerm(text, place));
+  const city = cities.find((place) => containsTerm(text, place));
+  const country = containsTerm(text, 'South Africa') ? 'South Africa' : undefined;
+  const postalCode = text.match(/\b(?:postal|post|zip)\s*(?:code)?\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{1,9})\b/i)?.[1]?.trim();
   const provinces = [
     'Eastern Cape', 'Free State', 'Gauteng', 'KwaZulu-Natal', 'Limpopo',
     'Mpumalanga', 'Northern Cape', 'North West', 'Western Cape'
@@ -124,8 +127,10 @@ function localExtract(text: string): ExtractedCVData {
       ...(nameCandidate ? { fullName: nameCandidate } : {}),
       ...(email ? { email } : {}),
       ...(phone ? { phone } : {}),
-      ...(location ? { location } : {}),
+      ...(city ? { location: city, city } : {}),
+      ...(country ? { country } : {}),
       ...(province ? { province } : {}),
+      ...(postalCode ? { postalCode } : {}),
       ...(linkedin ? { linkedIn: linkedin } : {}),
       ...(portfolio ? { portfolio } : {})
     },

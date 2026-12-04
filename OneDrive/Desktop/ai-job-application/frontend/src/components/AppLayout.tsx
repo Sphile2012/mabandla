@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Banknote, Bell, Briefcase, ClipboardCheck, FileText, GraduationCap, HelpCircle, LayoutDashboard, LogOut, Menu, MessageSquare, Search, Shield, Sparkles, User, X } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
@@ -50,25 +50,46 @@ const navSections = [
   }
 ];
 
-const bottomNav = [
+const primaryNav = [
   { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
-  { to: '/jobs', label: 'Discover', icon: Search },
-  { to: '/tracker', label: 'Applications', icon: ClipboardCheck },
-  { to: '/interview-prep', label: 'AI Prep', icon: Sparkles },
+  { to: '/jobs', label: 'Discover jobs', icon: Search },
+  { to: '/tracker', label: 'My applications', icon: ClipboardCheck },
   { to: '/profile', label: 'Profile', icon: User },
 ];
 
 export function AppLayout() {
   const { user, profile, token, logout } = useAuthStore();
+  const primaryPaths = new Set(primaryNav.map(item => item.to));
+  const moreNavSections = navSections.map(section => ({
+    ...section,
+    items: section.items.filter(item =>
+      !primaryPaths.has(item.to) &&
+      (item.to !== '/employer' || user?.role === 'employer' || user?.role === 'admin')
+    )
+  })).filter(section => section.items.length > 0);
+  const ownerNavSections = user?.role === 'admin'
+    ? [
+        ...moreNavSections,
+        {
+          title: 'Owner',
+          items: [
+            { to: '/admin', label: 'Admin Dashboard', icon: Shield }
+          ]
+        }
+      ]
+    : moreNavSections;
   const profilePhotoUrl = profile?.profileDetails?.profilePhotoUrl;
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [unreadMatches, setUnreadMatches] = useState(0);
   const [alertError, setAlertError] = useState('');
+  const previousUnreadMatches = useRef<number | null>(null);
 
   useEffect(() => {
     setMenuOpen(false);
+    setMoreOpen(ownerNavSections.some(section => section.items.some(item => item.to === location.pathname)));
   }, [location.pathname]);
 
   useEffect(() => {
@@ -88,7 +109,18 @@ export function AppLayout() {
         const response = await api.get('/api/notifications/matches');
         if (!active) return;
         const alerts = response.data.data || [];
-        setUnreadMatches(alerts.filter((alert: { isRead: boolean }) => !alert.isRead).length);
+        const unread = alerts.filter((alert: { isRead: boolean }) => !alert.isRead).length;
+        if (previousUnreadMatches.current !== null && unread > previousUnreadMatches.current
+          && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          const newestUnread = alerts.find((alert: { isRead: boolean }) => !alert.isRead);
+          const title = newestUnread?.job?.title || 'New verified job match';
+          new Notification('New job match found', {
+            body: `${title} — open Talentra to review the verified listing.`,
+            tag: 'talentra-job-match'
+          });
+        }
+        previousUnreadMatches.current = unread;
+        setUnreadMatches(unread);
         setAlertError('');
       } catch (error: any) {
         if (!active) return;
@@ -118,25 +150,47 @@ export function AppLayout() {
           <button type="button" className="menu-close" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         </div>
         <nav className="side-nav">
-          {navSections.map(section => (
-            <div key={section.title}>
-              <div className="side-section">{section.title}</div>
-              {section.items.map(item => {
-                const Icon = item.icon;
-                return (
-                  <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `${isActive ? 'active' : ''} transition-all`}>
-                    <span className="inline-flex items-center gap-2"><Icon size={16} /> {item.label}</span>
-                  </NavLink>
-                );
-              })}
+          {primaryNav.map(item => {
+            const Icon = item.icon;
+            return (
+              <NavLink key={item.to} to={item.to} end={item.to === '/dashboard'} onClick={() => setMenuOpen(false)} className={({ isActive }) => `${isActive ? 'active' : ''} transition-all`}>
+                <span className="inline-flex items-center gap-2"><Icon size={16} /> {item.label}</span>
+              </NavLink>
+            );
+          })}
+          <details className="sidebar-more" open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)}>
+            <summary><Sparkles size={16} /> More tools</summary>
+            <div className="sidebar-more-content">
+              {ownerNavSections.map(section => (
+                <div key={section.title}>
+                  <div className="side-section">{section.title}</div>
+                  {section.items.map(item => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `${isActive ? 'active' : ''} transition-all`}>
+                        <span className="inline-flex items-center gap-2"><Icon size={16} /> {item.label}</span>
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
-          ))}
+          </details>
         </nav>
-        <div className="mt-auto border-t border-jobly-200/60 pt-3 stack-sm">
-          <div className="text-sm text-slate-500 truncate">{user?.fullName || user?.email}</div>
-          <button className="ghost justify-start rounded-xl" onClick={() => void onLogout()}>
-            <LogOut size={16} /> Log out
-          </button>
+        <div className="sidebar-account">
+          <div className="sidebar-user">
+            {profilePhotoUrl
+              ? <img src={profilePhotoUrl} alt="" />
+              : <span aria-hidden="true">{(user?.fullName || user?.email || 'U').slice(0, 1).toUpperCase()}</span>}
+            <div className="sidebar-user-copy">
+              <strong>{user?.fullName || 'Your profile'}</strong>
+              <small>{user?.email}</small>
+            </div>
+          </div>
+          <div className="sidebar-account-actions">
+            <NavLink to="/help" onClick={() => setMenuOpen(false)}>Feedback</NavLink>
+            <button type="button" onClick={() => void onLogout()}><LogOut size={15} /> Sign out</button>
+          </div>
         </div>
       </aside>
       <div className="main">
@@ -149,7 +203,7 @@ export function AppLayout() {
               <div className="hidden sm:block"><JoblyLogo size={34} showWordmark={false} /></div>
               <div>
                 {profilePhotoUrl ? <img className="topbar-avatar" src={profilePhotoUrl} alt="" /> : null}
-                <strong className="text-white">Talentra</strong>
+                <strong>Talentra</strong>
                 <div className="muted text-[13px]">Know why a role fits. Review and approve every application.</div>
               </div>
             </div>
@@ -163,40 +217,47 @@ export function AppLayout() {
         <main className="content">
           <Outlet />
         </main>
-        <nav className="bottom-nav" aria-label="Primary">
-          {bottomNav.map(item => {
-            const Icon = item.icon;
-            return (
-              <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `${isActive ? 'active' : ''} transition-colors`}>
-                <Icon size={18} />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
       </div>
     </div>
   );
 }
 
 export function PublicLayout() {
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.hash]);
+
   return (
     <div className="talentra-shell">
       <header className="talentra-nav">
         <div className="talentra-nav-inner">
-          <NavLink to="/" className="talentra-brand" aria-label="Talentra home">
+          <NavLink to="/" className="talentra-brand" aria-label="Talentra home" onClick={() => setMenuOpen(false)}>
             <span><Sparkles size={17} /></span>Talentra
           </NavLink>
-          <nav className="public-nav" aria-label="Public navigation">
-            <a href="/#jobs">Find jobs</a>
-            <a href="/#how">How it works</a>
-            <a href="/#categories">Categories</a>
-            <a href="/#employers">For employers</a>
+          <nav id="public-navigation" className={`public-nav${menuOpen ? ' is-open' : ''}`} aria-label="Public navigation">
+            <a href="/#jobs" onClick={() => setMenuOpen(false)}>Find jobs</a>
+            <a href="/#how" onClick={() => setMenuOpen(false)}>How it works</a>
+            <a href="/#categories" onClick={() => setMenuOpen(false)}>Categories</a>
+            <a href="/#employers" onClick={() => setMenuOpen(false)}>For employers</a>
+            <NavLink to="/login" className="public-mobile-signin" onClick={() => setMenuOpen(false)}>Sign in</NavLink>
           </nav>
           <div className="row public-actions">
-            <NavLink to="/login" className="talentra-signin">Sign in</NavLink>
+            <NavLink to="/login" className="talentra-signin" onClick={() => setMenuOpen(false)}>Sign in</NavLink>
             <NavLink to="/register" className="talentra-create">Create profile</NavLink>
           </div>
+          <button
+            type="button"
+            className="public-menu-toggle"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-controls="public-navigation"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
         </div>
       </header>
       <main className="talentra-main"><Outlet /></main>

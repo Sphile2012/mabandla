@@ -38,7 +38,7 @@ export const authenticate = async (
     // Verify user exists and is active
     const { data: user, error } = await supabase
       .from('users')
-      .select('id, email, is_active')
+      .select('id, email, is_active, role')
       .eq('id', decoded.id)
       .single();
 
@@ -54,16 +54,16 @@ export const authenticate = async (
     req.user = {
       id: user.id,
       email: user.email,
-      role: decoded.role
+      role: user.role
     };
 
     next();
   } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError) {
-      return next(new AppError(401, 'Invalid authentication token'));
-    }
     if (error instanceof jwt.TokenExpiredError) {
       return next(new AppError(401, 'Authentication token expired'));
+    }
+    if (error instanceof jwt.JsonWebTokenError) {
+      return next(new AppError(401, 'Invalid authentication token'));
     }
     next(error);
   }
@@ -92,7 +92,7 @@ export const optionalAuthenticate = async (
 
     const { data: user } = await supabase
       .from('users')
-      .select('id, email, is_active')
+      .select('id, email, is_active, role')
       .eq('id', decoded.id)
       .single();
 
@@ -100,7 +100,7 @@ export const optionalAuthenticate = async (
       req.user = {
         id: user.id,
         email: user.email,
-        role: decoded.role
+        role: user.role
       };
     }
 
