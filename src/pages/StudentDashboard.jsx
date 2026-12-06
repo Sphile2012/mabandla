@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/progress';
 import { createPageUrl } from '@/utils';
 import { getRecommendedVideos } from '@/lib/recommendations';
 import { useAuth } from '@/lib/AuthContext';
+import { hasActiveAccess } from '@/lib/access';
 
 const TOPICS_ORDER = [
   'Algebra', 'Number Patterns', 'Functions', 'Finance',
@@ -74,7 +75,11 @@ export default function StudentDashboard() {
 
   // Stats
   const totalVideos = videos.length;
-  const watchedCount = videos.filter(v => (v.views || 0) > 0).length;
+  const videoIds = new Set(videos.map(video => video.id));
+  const watchedVideoIds = new Set(videoProgress
+    .filter(progress => progress.progress > 0 || progress.completed)
+    .map(progress => progress.video_id));
+  const watchedCount = [...watchedVideoIds].filter(videoId => videoIds.has(videoId)).length;
   const favCount = favorites.length;
   const progressPct = totalVideos > 0 ? Math.round((watchedCount / totalVideos) * 100) : 0;
 
@@ -92,9 +97,7 @@ export default function StudentDashboard() {
     .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
     .slice(0, 5);
 
-  const isSubscribed = user?.subscription_status === 'active' || user?.trial_end_date
-    ? new Date(user.trial_end_date) > new Date()
-    : false;
+  const isSubscribed = hasActiveAccess(user);
 
   if (loadingUser) {
     return (

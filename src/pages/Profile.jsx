@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { prince } from '@/api/princeClient';
 import { motion } from 'framer-motion';
-import { User, Building2, Save, CheckCircle, Shield, LogOut, CreditCard, Award, Flame, TrendingUp, Lock } from 'lucide-react';
+import { User, Building2, Save, CheckCircle, Shield, LogOut, CreditCard, Award, Flame, TrendingUp, Lock, Palette } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -12,6 +12,7 @@ import { createPageUrl } from '@/utils';
 import { getUserBadges, getXPToNextLevel } from '@/lib/gamification';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/AuthContext';
+import ProfilePhotoField from '@/components/ProfilePhotoField';
 
 const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Bank', 'Discovery Bank', 'TymeBank', 'Investec'];
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
@@ -77,6 +78,27 @@ export default function Profile() {
     }
   };
 
+  const handlePhotoUpload = async (slot, file) => {
+    const { file_url } = await prince.integrations.Profile.UploadPhoto({ file, slot });
+    const updated = await prince.auth.updateMe({ [slot]: file_url });
+    setAuthenticatedUser(updated);
+    if (slot === 'app_wallpaper_url') {
+      localStorage.setItem('app-wallpaper', 'custom');
+      window.dispatchEvent(new Event('app-wallpaper-change'));
+    }
+    toast.success('Photo updated!');
+  };
+
+  const handlePhotoRemove = async (slot) => {
+    const updated = await prince.auth.updateMe({ [slot]: null });
+    setAuthenticatedUser(updated);
+    if (slot === 'app_wallpaper_url' && localStorage.getItem('app-wallpaper') === 'custom') {
+      localStorage.setItem('app-wallpaper', 'aurora');
+      window.dispatchEvent(new Event('app-wallpaper-change'));
+    }
+    toast.success('Photo removed.');
+  };
+
   const handleLogout = () => {
     logout('/');
   };
@@ -103,11 +125,18 @@ export default function Profile() {
   return (
     <div className="min-h-screen pb-12 bg-[#080d1a]">
       {/* Header */}
-      <div className="relative overflow-hidden py-12 px-4 bg-[linear-gradient(135deg,#0f0a2e,#1a0a3e,#0a1628)]">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(124,58,237,0.25)_0%,transparent_70%)]" />
+      <div className="relative overflow-hidden py-12 px-4">
+        {user.profile_cover_url ? (
+          <img src={user.profile_cover_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <div className="absolute inset-0 bg-[linear-gradient(135deg,#0f0a2e,#1a0a3e,#0a1628)]" />
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(8,13,26,0.88),rgba(15,10,46,0.68),rgba(8,13,26,0.82))]" />
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="relative max-w-3xl mx-auto text-center">
           <div className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4 text-white text-2xl font-bold bg-[linear-gradient(135deg,#7c3aed,#2563eb)] shadow-[0_8px_24px_rgba(124,58,237,0.4)]">
-            {initials}
+            {user.avatar_url
+              ? <img src={user.avatar_url} alt={`${user.full_name}'s profile`} className="h-full w-full rounded-full object-cover" />
+              : initials}
           </div>
           <h1 className="text-2xl font-bold text-white mb-1">{user.full_name}</h1>
           <p className="text-slate-400 text-sm mb-3">{user.email}</p>
@@ -163,6 +192,14 @@ export default function Profile() {
 
       <div className="max-w-3xl mx-auto px-4 py-8">
         <form onSubmit={handleSave} className="space-y-5">
+
+          <Section icon={<Palette className="w-4 h-4 text-violet-400" />} title="Photos & Wallpaper" desc="Personalize your profile and the app. You can upload a photo or take one with your camera.">
+            <div className="grid gap-6 md:grid-cols-2">
+              <ProfilePhotoField label="Profile photo" slot="avatar_url" value={user.avatar_url} onUpload={handlePhotoUpload} onRemove={handlePhotoRemove} shape="avatar" />
+              <ProfilePhotoField label="Profile cover" slot="profile_cover_url" value={user.profile_cover_url} onUpload={handlePhotoUpload} onRemove={handlePhotoRemove} />
+              <ProfilePhotoField label="App wallpaper" slot="app_wallpaper_url" value={user.app_wallpaper_url} onUpload={handlePhotoUpload} onRemove={handlePhotoRemove} />
+            </div>
+          </Section>
 
           {/* Personal Info */}
           <Section icon={<User className="w-4 h-4 text-violet-400" />} title="Personal Information" desc="Your account details">

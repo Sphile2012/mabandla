@@ -224,7 +224,9 @@ export default function VideoPlayer() {
                 /* Has access but no video uploaded yet */
                 <div className={`w-full h-full flex flex-col items-center justify-center bg-gradient-to-br ${categoryColors[video.topic] || 'from-violet-600 to-purple-700'}`}>
                   <Play className="w-16 h-16 text-white/60 mb-4" />
-                  <p className="text-white/80 text-lg font-medium">Video coming soon</p>
+                  <p className="text-white/80 text-lg font-medium">
+                    {video.has_notes ? 'Lesson materials are available below' : 'Video coming soon'}
+                  </p>
                 </div>
               ) : (
                 /* Locked — no access */
@@ -348,7 +350,8 @@ export default function VideoPlayer() {
                     disabled={downloading}
                     className="h-12 flex-1 rounded-xl border-violet-200 text-base font-semibold text-violet-700 transition-all hover:scale-[1.02] hover:bg-violet-50"
                   >
-                    <FileDown className="mr-2 h-5 w-5" /> {downloading ? 'Preparing…' : 'Download notes'}
+                    <FileDown className="mr-2 h-5 w-5" />
+                    {downloading ? 'Preparing…' : video.video_url ? 'Download notes' : 'Download lesson file'}
                   </Button>
                 )}
               </div>

@@ -129,30 +129,11 @@ export async function updateStreak(userEmail) {
  */
 async function checkAndAwardBadge(userEmail, badgeType, value = null) {
   try {
-    // Get badge by type
-    const badges = await prince.entities.Badge.filter({ category: badgeType });
-    if (!badges || badges.length === 0) return;
-
-    // Check if user already has this badge
-    const userBadges = await prince.entities.UserBadge.filter({ user_email: userEmail });
-    const earnedBadgeIds = userBadges.map(ub => ub.badge_id);
-
-    for (const badge of badges) {
-      if (!earnedBadgeIds.includes(badge.id)) {
-        // Award the badge
-        await prince.entities.UserBadge.create({
-          user_email: userEmail,
-          badge_id: badge.id,
-        });
-
-        // Award badge XP
-        if (badge.xp_reward > 0) {
-          await awardXP(userEmail, 'badge_earned', badge.id);
-        }
-
-        return badge;
-      }
-    }
+    await prince.functions.invoke('awardBadge', {
+      user_email: userEmail,
+      badge_type: badgeType,
+      threshold: value,
+    });
   } catch (error) {
     console.error('Error checking badge:', error);
   }
@@ -185,22 +166,5 @@ export async function getUserBadges(userEmail) {
  * Get leaderboard
  */
 export async function getLeaderboard(limit = 50) {
-  try {
-    const users = await prince.entities.User.list();
-    if (!users) return [];
-
-    return users
-      .map(user => ({
-        email: user.email,
-        name: user.full_name,
-        xp: user.xp || 0,
-        level: user.level || 1,
-        streak: user.current_streak || 0,
-      }))
-      .sort((a, b) => b.xp - a.xp)
-      .slice(0, limit);
-  } catch (error) {
-    console.error('Error getting leaderboard:', error);
-    return [];
-  }
+  return prince.functions.invoke('getLeaderboard', { limit });
 }

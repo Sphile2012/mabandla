@@ -17,6 +17,10 @@ export default function PaymentSuccess() {
     const check = async () => {
       try {
         const me = await prince.auth.me();
+        if (!me) {
+          if (!cancelled) setStatus('signin');
+          return;
+        }
         const end = me?.subscription_end_date ? new Date(me.subscription_end_date) : null;
         if (me?.subscription_active && end && end > new Date()) {
           if (!cancelled) setStatus('active');

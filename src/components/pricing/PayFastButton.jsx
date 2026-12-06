@@ -6,7 +6,7 @@ import { ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/AuthContext';
 
-export default function PayFastButton({ grade, tier, price, highlighted, color }) {
+export default function PayFastButton({ grade, tier, highlighted, color }) {
   const [loading, setLoading] = useState(false);
   const { isAuthenticated, isLoadingAuth } = useAuth();
 
@@ -26,18 +26,9 @@ export default function PayFastButton({ grade, tier, price, highlighted, color }
         return;
       }
 
-      // Strip any non-numeric chars (handles 'R100', 'R 100', 'R150', etc.)
-      const amountNum = parseInt(String(price).replace(/[^0-9]/g, ''), 10);
-      if (!amountNum || amountNum <= 0) {
-        toast.error('Invalid price amount');
-        setLoading(false);
-        return;
-      }
-
       const response = await prince.functions.invoke('createPayFastPayment', {
         grade,
         tier,
-        amount: amountNum,
       });
 
       // Handle both { paymentData } and { data: { paymentData } }.
@@ -73,6 +64,7 @@ export default function PayFastButton({ grade, tier, price, highlighted, color }
 
   return (
     <Button
+      type="button"
       onClick={handlePayment}
       disabled={loading}
       className={`w-full h-11 md:h-12 ${

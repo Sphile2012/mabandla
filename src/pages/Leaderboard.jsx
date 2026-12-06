@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Trophy, Medal, Flame, Crown } from 'lucide-react';
@@ -7,10 +7,9 @@ import { useAuth } from '@/lib/AuthContext';
 
 export default function Leaderboard() {
   const { user } = useAuth();
-  const [timeFilter, setTimeFilter] = useState('all'); // all, week, month
 
   const { data: leaderboard = [], isLoading } = useQuery({
-    queryKey: ['leaderboard', timeFilter],
+    queryKey: ['leaderboard'],
     queryFn: () => getLeaderboard(50),
   });
 
@@ -28,7 +27,7 @@ export default function Leaderboard() {
     return 'bg-white/5 border-white/10';
   };
 
-  const userRank = leaderboard.findIndex(u => u.email === user?.email) + 1;
+  const userRank = leaderboard.findIndex(student => student.id === user?.id) + 1;
 
   return (
     <div className="min-h-screen bg-[#080d1a]">
@@ -43,21 +42,7 @@ export default function Leaderboard() {
               </h1>
               <p className="text-slate-400">Top students ranked by XP</p>
             </div>
-            <div className="flex gap-2">
-              {['all', 'week', 'month'].map(filter => (
-                <button
-                  key={filter}
-                  onClick={() => setTimeFilter(filter)}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                    timeFilter === filter
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-white/5 text-slate-400 hover:bg-white/10'
-                  }`}
-                >
-                  {filter.charAt(0).toUpperCase() + filter.slice(1)}
-                </button>
-              ))}
-            </div>
+            <p className="text-sm text-slate-400">All-time XP</p>
           </div>
         </div>
       </div>
@@ -148,12 +133,12 @@ export default function Leaderboard() {
                 const rank = index + 1;
                 return (
                   <motion.div
-                    key={student.email}
+                    key={student.id}
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: Math.min(index * 0.05, 1) }}
                     className={`flex items-center gap-4 px-6 py-4 hover:bg-white/5 transition-colors ${
-                      student.email === user?.email ? 'bg-violet-500/10' : ''
+                      student.id === user?.id ? 'bg-violet-500/10' : ''
                     }`}
                   >
                     <div className="w-10 h-10 flex items-center justify-center">

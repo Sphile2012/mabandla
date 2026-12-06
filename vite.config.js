@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:3001',
+        target: process.env.API_PROXY_TARGET || `http://127.0.0.1:${process.env.API_PORT || process.env.PORT || 3001}`,
         changeOrigin: true,
         configure(proxy) {
           proxy.on('error', (_error, _request, response) => {

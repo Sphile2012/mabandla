@@ -1,10 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { canWatchVideo } from '../src/lib/access.js';
+import { canWatchVideo, hasActiveAccess } from '../src/lib/access.js';
 
 const future = '2099-01-01T00:00:00.000Z';
 
 describe('lesson access by selected grade and plan', () => {
+  it('recognizes active paid subscriptions even when no trial exists', () => {
+    assert.equal(hasActiveAccess({
+      subscription_active: true,
+      subscription_tier: 'Standard',
+      subscription_end_date: future,
+    }), true);
+    assert.equal(hasActiveAccess({
+      subscription_active: true,
+      subscription_tier: 'Standard',
+      subscription_end_date: '2000-01-01T00:00:00.000Z',
+    }), false);
+  });
+
   it('requires teachers to have an active plan, while administrators bypass plan checks', () => {
     assert.equal(canWatchVideo({ role: 'teacher' }, { grade: 'Grade 10', tier: 'Standard' }), false);
     assert.equal(canWatchVideo({ role: 'admin' }, { grade: 'Grade 10', tier: 'Premium' }), true);

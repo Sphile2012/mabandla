@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { createPageUrl, getPendingFeatureUrl } from '@/utils';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Building2, Shield, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
@@ -20,7 +21,9 @@ const banks = ['FNB', 'Standard Bank', 'ABSA', 'Nedbank', 'Capitec', 'African Ba
 
 export default function Register() {
   const navigate = useNavigate();
-  const isSigningUpForFeature = Boolean(getPendingFeatureUrl());
+  const location = useLocation();
+  const returnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url')) || getPendingFeatureUrl();
+  const isSigningUpForFeature = Boolean(returnUrl);
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -79,6 +82,7 @@ export default function Register() {
           email: formData.email || null,
           password: formData.password,
           security_questions: securityQuestions,
+          return_url: returnUrl,
         }),
       });
 
@@ -98,7 +102,7 @@ export default function Register() {
       }));
 
       toast.success('Account created. Check your email to confirm your address.');
-      navigate(createPageUrl('Login'), {
+      navigate(withReturnUrl(createPageUrl('Login'), returnUrl), {
         replace: true,
         state: {
           confirmationEmail: formData.email,
@@ -410,7 +414,7 @@ export default function Register() {
         {/* Sign In Link */}
         <p className="mt-5 text-center text-sm text-slate-600">
           Already have an account?{' '}
-          <Link to={createPageUrl('Login')} className="font-bold text-[#16377a] underline decoration-[#d99b12] underline-offset-4 hover:text-[#9b6b00]">
+          <Link to={withReturnUrl(createPageUrl('Login'), returnUrl)} className="font-bold text-[#16377a] underline decoration-[#d99b12] underline-offset-4 hover:text-[#9b6b00]">
             Sign In
           </Link>
         </p>

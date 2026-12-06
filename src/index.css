@@ -542,6 +542,10 @@
       linear-gradient(135deg, #10091f, #1a1235);
   }
 
+  .app-shell[data-wallpaper="custom"] {
+    --app-wallpaper: linear-gradient(135deg, #080d1a, #111b35);
+  }
+
   .app-shell [class~="bg-[#080d1a]"] {
     background-color: #080d1a;
     background-image: var(--app-wallpaper);

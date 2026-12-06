@@ -1,10 +1,12 @@
+import { getSafeReturnUrl } from '../lib/returnUrl.js';
+
 export function createPageUrl(pageName: string) {
     return '/' + pageName.replace(/ /g, '-');
 }
 
 export function getPendingFeatureUrl() {
     const path = sessionStorage.getItem('pendingFeature');
-    return path?.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : null;
+    return getSafeReturnUrl(path);
 }
 
 export function consumePendingFeatureUrl() {

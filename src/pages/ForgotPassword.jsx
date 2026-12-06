@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { createPageUrl } from '@/utils';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { createPageUrl, getPendingFeatureUrl } from '@/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, ArrowRight, AlertCircle, CheckCircle } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
@@ -9,10 +9,13 @@ import { getApiBaseUrl, parseJsonBody } from '@/api/client';
 import { SECURITY_QUESTIONS } from '@/lib/securityQuestions';
 import { setToken } from '@/api/client';
 import { useAuth } from '@/lib/AuthContext';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { setAuthenticatedUser } = useAuth();
+  const returnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url')) || getPendingFeatureUrl();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -44,14 +47,14 @@ export default function ForgotPassword() {
       if (!emailRegex.test(emailAddress)) throw new Error('Please enter a valid email address.');
 
       let endpoint = '/auth/forgot-password';
-      let body = { email: emailAddress };
+      let body = { email: emailAddress, return_url: returnUrl };
       if (method === 'questions') {
         if (securityQuestions.some(({ question, answer }) => !question || answer.trim().length < 3)
           || securityQuestions[0].question === securityQuestions[1].question) {
           throw new Error('Choose two different questions and enter both answers.');
         }
         endpoint = '/auth/reset-with-security-questions';
-        body = { email: emailAddress, security_questions: securityQuestions };
+        body = { email: emailAddress, security_questions: securityQuestions, return_url: returnUrl };
       } else if (method === 'previous') {
         if (!currentPassword) throw new Error('Enter the previous password you remember.');
         if (newPassword.length < 8 || newPassword.length > 128) {
@@ -305,12 +308,12 @@ export default function ForgotPassword() {
               </p>
               {method !== 'previous' ? (
                 <button
-                  onClick={() => navigate(`${createPageUrl('ResetPassword')}?email=${encodeURIComponent(email.trim().toLowerCase())}`, { state: { email: email.trim().toLowerCase() } })}
+                  onClick={() => navigate(withReturnUrl(`${createPageUrl('ResetPassword')}?email=${encodeURIComponent(email.trim().toLowerCase())}`, returnUrl), { state: { email: email.trim().toLowerCase() } })}
                   className="w-full h-12 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 active:translate-y-0 bg-[linear-gradient(135deg,#7c3aed,#2563eb)] shadow-[0_4px_20px_rgba(124,58,237,0.4)]">
                   Enter Reset Code <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
-                <Link to={createPageUrl('Login')} className="flex h-12 w-full items-center justify-center rounded-xl bg-[linear-gradient(135deg,#7c3aed,#2563eb)] font-semibold text-white">
+                <Link to={withReturnUrl(createPageUrl('Login'), returnUrl)} className="flex h-12 w-full items-center justify-center rounded-xl bg-[linear-gradient(135deg,#7c3aed,#2563eb)] font-semibold text-white">
                   Go to Sign In
                 </Link>
               )}
@@ -323,7 +326,7 @@ export default function ForgotPassword() {
             <div className="flex-1 h-px bg-white/8" />
           </div>
 
-          <Link to={createPageUrl('Login')}
+          <Link to={withReturnUrl(createPageUrl('Login'), returnUrl)}
             className="block w-full h-12 rounded-xl border border-white/10 bg-[rgba(255,255,255,0.04)] text-center text-sm font-semibold leading-[3rem] text-slate-300 transition-all hover:border-white/20 hover:text-white">
             Back to Sign In
           </Link>

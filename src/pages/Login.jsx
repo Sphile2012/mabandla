@@ -7,6 +7,7 @@ import BrandLogo from '@/components/BrandLogo';
 import { toast } from 'sonner';
 import { setToken, getToken } from '@/api/client';
 import { useAuth } from '@/lib/AuthContext';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -27,11 +28,8 @@ export default function Login() {
   const [confirmationMessage, setConfirmationMessage] = useState(location.state?.confirmationMessage || '');
   const [resendingConfirmation, setResendingConfirmation] = useState(false);
 
-  const requestedReturnUrl = new URLSearchParams(window.location.search).get('return_url');
-  const isSafeReturnUrl = requestedReturnUrl?.startsWith('/')
-    && !requestedReturnUrl.startsWith('//')
-    && !requestedReturnUrl.includes('\\');
-  const returnUrl = isSafeReturnUrl ? requestedReturnUrl : getPendingFeatureUrl() || createPageUrl('Home');
+  const requestedReturnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url'));
+  const returnUrl = requestedReturnUrl || getPendingFeatureUrl() || createPageUrl('Home');
 
   useEffect(() => {
     if (!getToken()) {
@@ -45,7 +43,7 @@ export default function Login() {
       setIsCheckingAuth(false);
     } else if (isAuthenticated) {
       if (!authenticatedUser?.grade) {
-        navigate(createPageUrl('CompleteProfile'), { replace: true });
+        navigate(withReturnUrl(createPageUrl('CompleteProfile'), returnUrl), { replace: true });
       } else {
         consumePendingFeatureUrl();
         navigate(returnUrl, { replace: true });
@@ -66,7 +64,7 @@ export default function Login() {
       const response = await fetch(`${baseUrl}/auth/resend-confirmation`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: confirmationEmail }),
+        body: JSON.stringify({ email: confirmationEmail, return_url: returnUrl }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not resend the confirmation link.');
@@ -139,7 +137,7 @@ export default function Login() {
       toast.success('Welcome back!');
 
       if (!data.user?.grade) {
-        navigate(createPageUrl('CompleteProfile'), { replace: true });
+        navigate(withReturnUrl(createPageUrl('CompleteProfile'), returnUrl), { replace: true });
       } else {
         consumePendingFeatureUrl();
         navigate(returnUrl, { replace: true });
@@ -224,7 +222,7 @@ export default function Login() {
               <div>
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <label htmlFor="password" className="block text-sm font-semibold text-slate-700">Password</label>
-                  <Link to={createPageUrl('ForgotPassword')} className="text-sm font-semibold text-violet-600 transition hover:text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+                  <Link to={withReturnUrl(createPageUrl('ForgotPassword'), returnUrl)} className="text-sm font-semibold text-violet-600 transition hover:text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
                     Forgot password?
                   </Link>
                 </div>
@@ -270,7 +268,7 @@ export default function Login() {
 
             <p className="mt-8 text-center text-sm text-slate-500">
               Don&apos;t have an account?{' '}
-              <Link to={createPageUrl('Register')} className="font-bold text-violet-600 transition hover:text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+              <Link to={withReturnUrl(createPageUrl('Register'), returnUrl)} className="font-bold text-violet-600 transition hover:text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
                 Create one free
               </Link>
             </p>

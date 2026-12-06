@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
+import { request as requestHttp } from 'node:http';
+import { request as requestHttps } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const port = process.env.PORT || '3001';
+const port = process.env.API_PORT || process.env.PORT || '3001';
 const apiOrigin = (process.env.API_PROXY_TARGET || `http://127.0.0.1:${port}`).replace(/\/+$/, '');
 const children = [];
 let stopping = false;
@@ -31,14 +33,40 @@ function start(name, args) {
   return child;
 }
 
+function getLocalHealth(url) {
+  const request = url.protocol === 'https:' ? requestHttps : requestHttp;
+  return new Promise((resolve, reject) => {
+    const healthRequest = request(url, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        try {
+          resolve({
+            status: response.statusCode,
+            health: JSON.parse(body),
+            retryAfter: response.headers['ratelimit-reset'],
+          });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+    healthRequest.setTimeout(30_000, () => healthRequest.destroy(new Error('Health check timed out.')));
+    healthRequest.on('error', reject);
+    healthRequest.end();
+  });
+}
+
 process.on('SIGINT', () => stop(0));
 process.on('SIGTERM', () => stop(0));
 
 try {
   const api = process.env.API_PROXY_TARGET ? null : start('API', ['server/index.js']);
   const healthUrl = new URL('/api/health', `${apiOrigin}/`);
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + 120_000;
   let lastStatus = 'no response';
+  let retryDelay = 2_000;
 
   while (Date.now() < deadline) {
     if (stopping || (api && api.exitCode !== null)) {
@@ -46,18 +74,33 @@ try {
     }
 
     try {
-      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(5000) });
-      const health = await response.json();
-      if (response.ok && health.status === 'ok' && health.database === 'connected') {
+      const localHost = ['localhost', '127.0.0.1', '::1'].includes(healthUrl.hostname);
+      let status;
+      let health;
+      let retryAfter;
+      if (localHost) {
+        ({ status, health, retryAfter } = await getLocalHealth(healthUrl));
+      } else {
+        const response = await fetch(healthUrl, { signal: AbortSignal.timeout(30_000) });
+        status = response.status;
+        health = await response.json();
+        retryAfter = response.headers.get('ratelimit-reset');
+      }
+      if (status >= 200 && status < 300 && health.status === 'ok' && health.database === 'connected') {
         lastStatus = '';
         break;
       }
-      lastStatus = `HTTP ${response.status}: ${health.status || 'not ready'}`;
+      lastStatus = `HTTP ${status}: ${health.status || 'not ready'}`;
+      const resetSeconds = Number(retryAfter);
+      retryDelay = status === 429 && Number.isFinite(resetSeconds)
+        ? Math.min(Math.max(resetSeconds, 1), 60) * 1_000
+        : 2_000;
     } catch (error) {
       lastStatus = error.message;
+      retryDelay = 2_000;
     }
 
-    await delay(500);
+    await delay(retryDelay);
   }
 
   if (lastStatus) throw new Error(`Backend did not become ready (${lastStatus}).`);

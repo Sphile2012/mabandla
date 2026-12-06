@@ -1,7 +1,8 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { prince } from '@/api/princeClient';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { consumePendingFeatureUrl, createPageUrl } from '@/utils';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 import { motion } from 'framer-motion';
 import { CheckCircle, ArrowRight, Sparkles, Building2, Shield } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -18,11 +19,13 @@ export default function CompleteProfile() {
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({ phone_number: '', grade: '', bank_name: '', account_holder: '', account_number: '', account_type: '' });
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url'));
 
   useEffect(() => {
     if (isLoadingAuth) return;
     if (!user) {
-      navigate(createPageUrl('Login'), { replace: true });
+      navigate(withReturnUrl(createPageUrl('Login'), returnUrl), { replace: true });
       return;
     }
 
@@ -30,7 +33,8 @@ export default function CompleteProfile() {
     const hasActiveTrial = user.trial_end_date && new Date(user.trial_end_date) > now;
     const hasActiveSub = user.subscription_active && user.subscription_end_date && new Date(user.subscription_end_date) > now;
     if (hasActiveTrial || hasActiveSub) {
-      navigate(consumePendingFeatureUrl() || createPageUrl('Home'), { replace: true });
+      const pendingUrl = consumePendingFeatureUrl();
+      navigate(returnUrl || pendingUrl || createPageUrl('Home'), { replace: true });
       return;
     }
 
@@ -50,7 +54,7 @@ export default function CompleteProfile() {
         sessionStorage.removeItem('pendingRegistration');
       } catch { /* Ignore malformed local registration details. */ }
     }
-  }, [isLoadingAuth, navigate, user]);
+  }, [isLoadingAuth, navigate, returnUrl, user]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -67,7 +71,8 @@ export default function CompleteProfile() {
       });
       setAuthenticatedUser(updatedUser);
       toast.success('🎉 Welcome! Your 3-day free trial has started!');
-      navigate(consumePendingFeatureUrl() || createPageUrl('Home'));
+      const pendingUrl = consumePendingFeatureUrl();
+      navigate(returnUrl || pendingUrl || createPageUrl('Home'));
     } catch (err) {
       toast.error('Failed to set up trial: ' + err.message);
       setLoading(false);

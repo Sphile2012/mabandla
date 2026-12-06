@@ -2,6 +2,7 @@
  * Prince Math Academy — API client
  * Set VITE_API_BASE_URL in your .env to point at your backend.
  */
+import { getBrowserReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
@@ -91,10 +92,7 @@ const auth = {
   },
   redirectToLogin: (returnUrl) => {
     const loginUrl = import.meta.env.VITE_LOGIN_URL || '/Login';
-    const url = returnUrl
-      ? loginUrl + '?return_url=' + encodeURIComponent(returnUrl)
-      : loginUrl;
-    window.location.href = url;
+    window.location.href = withReturnUrl(loginUrl, getBrowserReturnUrl(returnUrl));
   },
 };
 
@@ -114,23 +112,52 @@ const admin = {
 const integrations = {
   Core: {
     UploadFile: async ({ file, kind }) => {
-      const token = getToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      const headers = {};
-      if (token) headers['Authorization'] = 'Bearer ' + token;
-      const res = await fetch(BASE_URL + '/upload' + (kind ? '?kind=' + kind : ''), { method: 'POST', headers, body: formData });
-      if (!res.ok) {
-        let data = {};
-        try { data = await res.json(); } catch (e) { /* non-JSON error */ }
-        const err = new Error(data.error || 'Upload failed');
-        err.status = res.status;
-        throw err;
-      }
-      return res.json();
+      const { signedUrl, file_url } = await request('POST', '/uploads/sign', {
+        kind,
+        name: file.name,
+        contentType: file.type,
+        size: file.size,
+      });
+      await uploadToSignedUrl(signedUrl, file);
+      return { file_url };
+    },
+  },
+  Profile: {
+    UploadPhoto: async ({ file, slot }) => {
+      const { signedUrl, file_url } = await request('POST', '/profile/media/sign', {
+        slot,
+        name: file.name,
+        contentType: file.type,
+        size: file.size,
+      });
+      await uploadToSignedUrl(signedUrl, file);
+      return { file_url };
     },
   },
 };
+
+async function uploadToSignedUrl(signedUrl, file) {
+  let res;
+  try {
+    res = await fetch(signedUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'x-upsert': 'false',
+      },
+      body: file,
+    });
+  } catch {
+    throw new Error('Unable to reach file storage. Check your internet connection and try again.');
+  }
+  if (!res.ok) {
+    let data = {};
+    try { data = await res.json(); } catch { /* Storage may return a non-JSON error. */ }
+    const err = new Error(data.message || data.error || 'Upload failed. Please try again.');
+    err.status = res.status;
+    throw err;
+  }
+}
 
 const entities = {
   Video: makeEntity('Video'),

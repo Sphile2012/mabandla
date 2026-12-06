@@ -41,6 +41,7 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import AdminStats from '../components/admin/AdminStats';
+import VideoRecorder from '../components/admin/VideoRecorder';
 import { useAuth } from '@/lib/AuthContext';
 
 const grades = ['Grade 10', 'Grade 11', 'Grade 12'];
@@ -275,7 +276,10 @@ export default function AdminUpload() {
         setUploading(prev => ({ ...prev, [type]: false }));
         return;
       }
-      const { file_url } = await prince.integrations.Core.UploadFile({ file, kind: type === 'notes' ? 'notes' : undefined });
+      const { file_url } = await prince.integrations.Core.UploadFile({
+        file,
+        kind: type === 'notes' ? 'notes' : type === 'thumbnail' ? 'image' : 'video',
+      });
       setFormData(prev => ({ ...prev, [`${type}_url`]: file_url }));
       toast.success(`${type === 'video' ? 'Video' : type === 'notes' ? 'Notes' : 'Thumbnail'} uploaded!`);
     } catch (error) {
@@ -285,10 +289,20 @@ export default function AdminUpload() {
     }
   };
 
+  const handleFileInputChange = (event, type) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) handleFileUpload(file, type);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.title || !formData.grade) {
       toast.error('Please fill in required fields (title & grade)');
+      return;
+    }
+    if (!formData.video_url && !formData.notes_url) {
+      toast.error('Add a lesson video, PDF, or photo before saving.');
       return;
     }
     const finalTopic = formData.topic === 'Other' ? formData.customTopic : formData.topic;
@@ -796,6 +810,7 @@ export default function AdminUpload() {
 
               <div className="sm:col-span-2">
                 <Label>Video File Upload</Label>
+                <p className="mb-2 text-xs text-slate-500">Each lesson needs a video, PDF, or photo. You can upload from any device or record a video with its camera and microphone.</p>
                 <div className="mt-1.5 border-2 border-dashed border-slate-200 rounded-xl p-5 text-center hover:border-violet-300 transition-colors">
                   {uploading.video ? (
                     <div className="flex items-center justify-center gap-3">
@@ -806,16 +821,22 @@ export default function AdminUpload() {
                     <label className="cursor-pointer block">
                       <input
                         type="file"
-                        accept="video/*"
+                        accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
                         className="hidden"
-                        onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'video')}
+                        onChange={(e) => handleFileInputChange(e, 'video')}
                         disabled={uploading.video}
                       />
                       <Upload className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-                      <p className="text-sm text-slate-600">Click to upload a video file (max 500MB)</p>
+                      <p className="text-sm text-slate-600">Choose a video from this device (MP4, WEBM, or MOV; max 500MB)</p>
                       {formData.video_url && <p className="text-xs text-green-600 mt-1">A video URL is currently set. Uploading will replace it.</p>}
                     </label>
                   )}
+                </div>
+                <div className="mt-3">
+                  <VideoRecorder
+                    disabled={uploading.video || createVideoMutation.isPending || updateVideoMutation.isPending}
+                    onRecording={(file) => handleFileUpload(file, 'video')}
+                  />
                 </div>
               </div>
 
@@ -832,7 +853,7 @@ export default function AdminUpload() {
                     </div>
                   ) : (
                     <label className="cursor-pointer block">
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'thumbnail')} disabled={uploading.thumbnail} />
+                      <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="hidden" onChange={(e) => handleFileInputChange(e, 'thumbnail')} disabled={uploading.thumbnail} />
                       <ImageIcon className="w-8 h-8 mx-auto text-slate-400 mb-2" />
                       <p className="text-sm text-slate-600">{uploading.thumbnail ? 'Uploading...' : 'Click to upload thumbnail (max 5MB)'}</p>
                     </label>
@@ -855,13 +876,13 @@ export default function AdminUpload() {
                     <label className="cursor-pointer block">
                       <input
                         type="file"
-                        accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                        accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
                         className="hidden"
-                        onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'notes')}
+                        onChange={(e) => handleFileInputChange(e, 'notes')}
                         disabled={uploading.notes}
                       />
                       <Upload className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-                      <p className="text-sm text-slate-600">{uploading.notes ? 'Uploading...' : 'Upload notes or worked-example photos (PDF, JPG, PNG, or WEBP; max 20MB)'}</p>
+                      <p className="text-sm text-slate-600">{uploading.notes ? 'Uploading...' : 'Upload a lesson PDF or photo (PDF, JPG, PNG, WEBP, HEIC, or HEIF; max 20MB)'}</p>
                     </label>
                   )}
                 </div>

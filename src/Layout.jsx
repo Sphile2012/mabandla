@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Home, Grid3X3, Heart, Menu, X, User, LogOut, GraduationCap, Info, CreditCard, MessageCircle, Shield, Download, Moon, Sun, Trophy, BookOpen, RotateCw, MessageSquare, CheckCircle, MessageSquare as ForumIcon, Users, Baby, Award, Flame, PenLine, BarChart3, Palette, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import NotificationBell from './components/notifications/NotificationBell';
 import StudyAssistant from '@/components/StudyAssistant';
 import BrandLogo from '@/components/BrandLogo';
@@ -47,6 +47,7 @@ const wallpapers = [
   { id: 'aurora', label: 'Aurora' },
   { id: 'ocean', label: 'Ocean' },
   { id: 'violet', label: 'Violet' },
+  { id: 'custom', label: 'Uploaded photo' },
 ];
 
 function checkAccess(user) {
@@ -69,6 +70,8 @@ export default function Layout({ children, currentPageName }) {
     const savedWallpaper = localStorage.getItem('app-wallpaper');
     return wallpapers.some(({ id }) => id === savedWallpaper) ? savedWallpaper : 'aurora';
   });
+  const [hasStoredWallpaper] = useState(() => localStorage.getItem('app-wallpaper') !== null);
+  const hasCustomWallpaper = Boolean(user?.app_wallpaper_url);
 
   useEffect(() => {
     setGuestTourActive(sessionStorage.getItem('guestTourActive') === 'true');
@@ -84,6 +87,16 @@ export default function Layout({ children, currentPageName }) {
   useEffect(() => {
     localStorage.setItem('app-wallpaper', wallpaper);
   }, [wallpaper]);
+
+  useEffect(() => {
+    if (user?.app_wallpaper_url && !hasStoredWallpaper) setWallpaper('custom');
+  }, [hasStoredWallpaper, user?.app_wallpaper_url]);
+
+  useEffect(() => {
+    const handleWallpaperChange = () => setWallpaper(localStorage.getItem('app-wallpaper') || 'aurora');
+    window.addEventListener('app-wallpaper-change', handleWallpaperChange);
+    return () => window.removeEventListener('app-wallpaper-change', handleWallpaperChange);
+  }, []);
 
   const isAdmin = user?.role === 'admin';
   const hasAccess = checkAccess(user);
@@ -110,7 +123,13 @@ export default function Layout({ children, currentPageName }) {
     && ['About', 'Categories', 'DailyChallenge', 'Pricing', 'UserGuide'].includes(currentPageName);
 
   return (
-    <div className="app-shell min-h-screen bg-background text-foreground transition-colors" data-wallpaper={wallpaper}>
+    <div
+      className="app-shell min-h-screen bg-background text-foreground transition-colors"
+      data-wallpaper={wallpaper === 'custom' && hasCustomWallpaper ? 'custom' : wallpaper === 'custom' ? 'aurora' : wallpaper}
+      style={wallpaper === 'custom' && hasCustomWallpaper ? {
+        '--app-wallpaper': `linear-gradient(rgba(8,13,26,0.55),rgba(8,13,26,0.68)), url("${user.app_wallpaper_url}")`,
+      } : undefined}
+    >
       {showGuestPreviewBanner && (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-violet-950 px-4 py-2 text-center text-sm text-white">
           <span>Guest preview</span>
@@ -225,7 +244,7 @@ export default function Layout({ children, currentPageName }) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44 rounded-xl border border-white/10 bg-slate-900 p-1 text-white shadow-xl">
                   <p className="px-2 py-1.5 text-xs font-medium text-slate-400">Page wallpaper</p>
-                  {wallpapers.map(({ id, label }) => (
+                  {wallpapers.filter(({ id }) => id !== 'custom' || hasCustomWallpaper).map(({ id, label }) => (
                     <DropdownMenuItem
                       key={id}
                       role="menuitemradio"
@@ -246,6 +265,7 @@ export default function Layout({ children, currentPageName }) {
                   <DropdownMenuTrigger asChild>
                     <button className="flex items-center gap-2 p-1.5 rounded-xl transition-all hover:bg-white/5">
                       <Avatar className="w-8 h-8 ring-2 ring-violet-500/50">
+                        {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
                         <AvatarFallback className="bg-gradient-to-br from-violet-600 to-blue-600 text-xs font-bold text-white">
                           {initials}
                         </AvatarFallback>
@@ -384,7 +404,7 @@ export default function Layout({ children, currentPageName }) {
                 </Link>
               ))}
             </div>
-            <p className="text-xs text-slate-600">� {new Date().getFullYear()} Prince Mabandla</p>
+            <p className="text-xs text-slate-600">&copy; {new Date().getFullYear()} Prince Mabandla</p>
           </div>
           <p className="mt-6 text-center text-xs text-slate-500">
             Supported by{' '}

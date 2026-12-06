@@ -20,6 +20,9 @@ create table if not exists users (
   security_answer_2_hash text,
   full_name             text,
   phone_number          text,
+  avatar_url            text,
+  profile_cover_url     text,
+  app_wallpaper_url     text,
   grade                 text,
   role                  text default 'student',
   subscription_tier     text,
@@ -50,6 +53,9 @@ alter table users add column if not exists security_question_1 text;
 alter table users add column if not exists security_answer_1_hash text;
 alter table users add column if not exists security_question_2 text;
 alter table users add column if not exists security_answer_2_hash text;
+alter table users add column if not exists avatar_url text;
+alter table users add column if not exists profile_cover_url text;
+alter table users add column if not exists app_wallpaper_url text;
 
 -- ── Videos ────────────────────────────────────────────────────────────────────
 create table if not exists videos (
@@ -336,6 +342,80 @@ create table if not exists user_badges (
   created_date timestamptz default now()
 );
 
+create or replace function public.award_user_badge(
+  p_user_id text,
+  p_badge_category text,
+  p_level_threshold integer default null
+)
+returns table (awarded boolean, badge_id text, xp_earned integer)
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  account_row public.users%rowtype;
+  badge_row public.badges%rowtype;
+  streak_threshold integer;
+  badge_xp integer;
+begin
+  select * into account_row
+  from public.users
+  where id = p_user_id
+  for update;
+
+  if not found then
+    return query select false, null::text, 0;
+    return;
+  end if;
+
+  if p_badge_category = 'level_up' then
+    if p_level_threshold is null or p_level_threshold < 2
+      or coalesce(account_row.level, 1) < p_level_threshold then
+      return query select false, null::text, 0;
+      return;
+    end if;
+  elsif p_badge_category in ('streak_3', 'streak_7', 'streak_30') then
+    streak_threshold := split_part(p_badge_category, '_', 2)::integer;
+    if coalesce(account_row.current_streak, 0) < streak_threshold then
+      return query select false, null::text, 0;
+      return;
+    end if;
+  else
+    return query select false, null::text, 0;
+    return;
+  end if;
+
+  select * into badge_row
+  from public.badges as badge
+  where badge.category = p_badge_category
+    and not exists (
+      select 1 from public.user_badges as earned
+      where earned.user_email = account_row.email
+        and earned.badge_id = badge.id
+    )
+  order by badge.name
+  limit 1;
+
+  if not found then
+    return query select false, null::text, 0;
+    return;
+  end if;
+
+  insert into public.user_badges (id, user_email, badge_id)
+  values (gen_random_uuid()::text, account_row.email, badge_row.id);
+
+  badge_xp := greatest(coalesce(badge_row.xp_reward, 0), 0);
+  if badge_xp > 0 then
+    perform public.award_user_xp(p_user_id, 'badge_earned', badge_xp, badge_row.id);
+  end if;
+
+  return query select true, badge_row.id, badge_xp;
+end;
+$$;
+
+revoke all on function public.award_user_badge(text, text, integer) from public, anon, authenticated;
+grant execute on function public.award_user_badge(text, text, integer) to service_role;
+
 -- ── Video Progress ─────────────────────────────────────────────────────────────
 create table if not exists video_progress (
   id              text primary key default gen_random_uuid()::text,
@@ -349,6 +429,53 @@ create table if not exists video_progress (
   updated_at      timestamptz default now(),
   created_date    timestamptz default now()
 );
+
+create or replace function public.join_study_group(p_group_id text, p_user_email text)
+returns table (was_joined boolean, reason text)
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  group_row public.study_groups%rowtype;
+  member_count integer;
+begin
+  select * into group_row
+  from public.study_groups
+  where id = p_group_id
+  for update;
+
+  if not found then
+    return query select false, 'group_not_found'::text;
+    return;
+  end if;
+
+  if exists (
+    select 1 from public.study_group_members
+    where group_id = p_group_id and user_email = p_user_email
+  ) then
+    return query select false, 'already_member'::text;
+    return;
+  end if;
+
+  select count(*)::integer into member_count
+  from public.study_group_members
+  where group_id = p_group_id;
+
+  if member_count >= coalesce(group_row.max_members, 10) then
+    return query select false, 'group_full'::text;
+    return;
+  end if;
+
+  insert into public.study_group_members (id, group_id, user_email)
+  values (gen_random_uuid()::text, p_group_id, p_user_email);
+
+  return query select true, null::text;
+end;
+$$;
+
+revoke all on function public.join_study_group(text, text) from public, anon, authenticated;
+grant execute on function public.join_study_group(text, text) to service_role;
 
 -- ── Daily Challenges ───────────────────────────────────────────────────────────
 create table if not exists daily_challenges (
@@ -612,8 +739,29 @@ create table if not exists payments (
   applied_at    timestamptz,
   created_at    timestamptz default now()
 );
-create index if not exists payments_user_idx on payments (user_id, created_at desc);
+alter table payments add column if not exists pf_payment_id text;
+alter table payments add column if not exists m_payment_id text;
+alter table payments add column if not exists user_id text;
+alter table payments add column if not exists grade text;
+alter table payments add column if not exists tier text;
+alter table payments add column if not exists amount numeric(10,2);
+alter table payments add column if not exists status text;
 alter table payments add column if not exists applied_at timestamptz;
+alter table payments add column if not exists created_at timestamptz default now();
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_indexes
+    where schemaname = current_schema()
+      and tablename = 'payments'
+      and indexdef ilike 'CREATE UNIQUE INDEX % (pf_payment_id)%'
+  ) then
+    create unique index payments_pf_payment_id_uidx on payments (pf_payment_id);
+  end if;
+end;
+$$;
+create index if not exists payments_user_idx on payments (user_id, created_at desc);
 
 create or replace function public.apply_payfast_payment(
   p_pf_payment_id text,

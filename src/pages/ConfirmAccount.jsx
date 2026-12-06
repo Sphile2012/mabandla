@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { setToken } from '@/api/client';
 import BrandLogo from '@/components/BrandLogo';
 import { useAuth } from '@/lib/AuthContext';
 import { consumePendingFeatureUrl } from '@/utils';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 export default function ConfirmAccount() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { setAuthenticatedUser } = useAuth();
+  const returnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url'));
   const [message, setMessage] = useState('Confirming your email address...');
   const [error, setError] = useState('');
 
@@ -39,9 +42,10 @@ export default function ConfirmAccount() {
         setToken(data.token);
         setAuthenticatedUser(data.user);
         setMessage('Your email is confirmed. Redirecting you to finish setting up your account...');
+        const pendingUrl = consumePendingFeatureUrl();
         const destination = data.user?.grade
-          ? consumePendingFeatureUrl() || createPageUrl('Home')
-          : createPageUrl('CompleteProfile');
+          ? returnUrl || pendingUrl || createPageUrl('Home')
+          : withReturnUrl(createPageUrl('CompleteProfile'), returnUrl || pendingUrl);
         navigate(destination, { replace: true });
       } catch (confirmationError) {
         if (active) setError(confirmationError.message || 'Could not confirm your account.');
@@ -50,7 +54,7 @@ export default function ConfirmAccount() {
 
     confirmAccount();
     return () => { active = false; };
-  }, [navigate, setAuthenticatedUser]);
+  }, [navigate, returnUrl, setAuthenticatedUser]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#fffaff] px-4 py-10">
@@ -60,7 +64,7 @@ export default function ConfirmAccount() {
           <>
             <h1 className="text-2xl font-bold text-slate-800">Confirmation failed</h1>
             <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>
-            <a href={createPageUrl('Login')} className="mt-6 inline-flex font-semibold text-violet-700 hover:text-violet-900">
+            <a href={withReturnUrl(createPageUrl('Login'), returnUrl)} className="mt-6 inline-flex font-semibold text-violet-700 hover:text-violet-900">
               Return to sign in
             </a>
           </>

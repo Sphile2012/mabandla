@@ -8,12 +8,15 @@ import { toast } from 'sonner';
 import { getApiBaseUrl, parseJsonBody } from '@/api/client';
 import { setToken } from '@/api/client';
 import { useAuth } from '@/lib/AuthContext';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 export default function ResetPassword() {
     const navigate = useNavigate();
     const location = useLocation();
     const { setAuthenticatedUser } = useAuth();
-    const token = new URLSearchParams(window.location.search).get('token') || '';
+    const urlParams = new URLSearchParams(location.search);
+    const token = urlParams.get('token') || '';
+    const returnUrl = getSafeReturnUrl(urlParams.get('return_url'));
     const [otp, setOtp] = useState(['', '', '', '', '', '']);
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -22,7 +25,6 @@ export default function ResetPassword() {
     const [showPass, setShowPass] = useState(false);
     const [step, setStep] = useState(token ? 2 : 1); // 1 = OTP, 2 = New Password
 
-    const urlParams = new URLSearchParams(window.location.search);
     const email = urlParams.get('email') || location.state?.email || '';
 
     const handleOtpChange = (index, value) => {
@@ -106,7 +108,7 @@ export default function ResetPassword() {
             setToken(null);
             setAuthenticatedUser(null);
             toast.success('Password reset successfully!');
-            setTimeout(() => navigate(createPageUrl('Login')), 1500);
+            setTimeout(() => navigate(withReturnUrl(createPageUrl('Login'), returnUrl), { replace: true }), 1500);
         } catch (err) {
             setError(err.message || 'Password reset failed. Please try again.');
         } finally {
@@ -121,7 +123,7 @@ export default function ResetPassword() {
                     <BrandLogo className="mx-auto mb-5 h-14 sm:h-16 w-auto max-w-full" />
                     <h1 className="text-2xl font-bold text-slate-900">Reset your password</h1>
                     <p className="mt-3 text-sm leading-6 text-slate-600">Start with your email address to receive a secure reset link.</p>
-                    <Link to={createPageUrl('ForgotPassword')} className="mt-6 inline-flex rounded-xl bg-[#16377a] px-5 py-3 font-semibold text-white hover:bg-[#0b2456]">
+                    <Link to={withReturnUrl(createPageUrl('ForgotPassword'), returnUrl)} className="mt-6 inline-flex rounded-xl bg-[#16377a] px-5 py-3 font-semibold text-white hover:bg-[#0b2456]">
                         Request password reset
                     </Link>
                 </section>
@@ -238,7 +240,7 @@ export default function ResetPassword() {
 
                 <div className="text-center mt-5">
                     <button
-                        onClick={() => navigate(createPageUrl('Login'))}
+                        onClick={() => navigate(withReturnUrl(createPageUrl('Login'), returnUrl))}
                         className="text-sm text-slate-500 hover:text-slate-700"
                     >
                         Back to Login

@@ -5,7 +5,7 @@
  */
 import app from './app.js';
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.API_PORT || process.env.PORT || 3001;
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\nPrince Math Academy API running at http://localhost:${PORT}`);

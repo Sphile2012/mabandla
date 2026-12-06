@@ -10,6 +10,7 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import { ThemeProvider } from 'next-themes';
 import SplashScreen from '@/components/SplashScreen';
 import { createPageUrl } from '@/utils';
+import { getSafeReturnUrl, withReturnUrl } from '@/lib/returnUrl';
 
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
@@ -40,7 +41,7 @@ const PageLoading = () => (
 
 function FeatureRoute({ children }) {
   const location = useLocation();
-  const returnPath = `${location.pathname}${location.search}${location.hash}`;
+  const returnPath = getSafeReturnUrl(`${location.pathname}${location.search}${location.hash}`) || createPageUrl('Home');
   const { isAuthenticated, isLoadingAuth, authError } = useAuth();
   const [storedReturnPath, setStoredReturnPath] = useState(null);
 
@@ -58,7 +59,7 @@ function FeatureRoute({ children }) {
     return (
       <div className="mx-auto max-w-md px-4 py-16 text-center">
         <p role="alert" className="text-sm text-red-700">We could not verify your sign-in. Please try again or sign in.</p>
-        <Link to={createPageUrl('Login')} className="mt-4 inline-flex font-semibold text-violet-700 underline">Go to sign in</Link>
+        <Link to={withReturnUrl(createPageUrl('Login'), returnPath)} className="mt-4 inline-flex font-semibold text-violet-700 underline">Go to sign in</Link>
       </div>
     );
   }
@@ -66,7 +67,7 @@ function FeatureRoute({ children }) {
     if (storedReturnPath !== returnPath) {
       return <div className="flex min-h-[50vh] items-center justify-center" role="status">Preparing sign-in…</div>;
     }
-    return <Navigate to={createPageUrl('Register')} replace />;
+    return <Navigate to={withReturnUrl(createPageUrl('Register'), returnPath)} replace />;
   }
   return children;
 }

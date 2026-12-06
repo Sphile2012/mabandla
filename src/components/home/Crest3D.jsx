@@ -199,11 +199,69 @@ export default function Crest3D() {
     let disposed = false;
     let cleanup = () => {};
 
-    import('three').then((THREE) => {
+    import('three').then(({
+      ACESFilmicToneMapping,
+      BackSide,
+      BoxGeometry,
+      CatmullRomCurve3,
+      CanvasTexture,
+      Color,
+      DirectionalLight,
+      DoubleSide,
+      ExtrudeGeometry,
+      Group,
+      HemisphereLight,
+      MathUtils,
+      Mesh,
+      MeshBasicMaterial,
+      MeshStandardMaterial,
+      OctahedronGeometry,
+      PMREMGenerator,
+      Path,
+      PerspectiveCamera,
+      PlaneGeometry,
+      Scene,
+      Shape,
+      SphereGeometry,
+      SRGBColorSpace,
+      TubeGeometry,
+      Vector3,
+      WebGLRenderer,
+    }) => {
       if (disposed) return;
       const canvas = canvasRef.current;
       const stage = stageRef.current;
       if (!canvas || !stage) return;
+
+      const THREE = {
+        ACESFilmicToneMapping,
+        BackSide,
+        BoxGeometry,
+        CatmullRomCurve3,
+        CanvasTexture,
+        Color,
+        DirectionalLight,
+        DoubleSide,
+        ExtrudeGeometry,
+        Group,
+        HemisphereLight,
+        MathUtils,
+        Mesh,
+        MeshBasicMaterial,
+        MeshStandardMaterial,
+        OctahedronGeometry,
+        PMREMGenerator,
+        Path,
+        PerspectiveCamera,
+        PlaneGeometry,
+        Scene,
+        Shape,
+        SphereGeometry,
+        SRGBColorSpace,
+        TubeGeometry,
+        Vector3,
+        WebGLRenderer,
+      };
 
       let renderer;
       try {

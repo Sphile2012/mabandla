@@ -44,6 +44,8 @@ import {
 } from './payfast.js';
 import { canReadUserRecord, redactCommentRecord, redactStudyGroupRecord } from './entityPrivacy.js';
 import { getUploadValidationError } from './uploadRules.js';
+import { isOwnedProfilePhotoUrl, PROFILE_PHOTO_FIELDS } from './profilePhotoRules.js';
+import { getSafeReturnUrl } from '../src/lib/returnUrl.js';
 import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
 import { normalizeSecurityAnswer, SECURITY_QUESTIONS } from '../src/lib/securityQuestions.js';
 
@@ -134,6 +136,7 @@ const limiter = (windowMs, max, message) => rateLimit({
     return clientIp && isIP(clientIp) ? ipKeyGenerator(clientIp) : 'ip:unknown';
   },
 });
+
 app.use('/api', limiter(60_000, 300, 'Too many requests. Please slow down.'));
 app.use('/api/auth/login', limiter(15 * 60_000, 10, 'Too many login attempts. Try again in 15 minutes.'));
 app.use('/api/auth/register', limiter(60 * 60_000, 10, 'Too many sign-ups from this network. Try again later.'));
@@ -351,6 +354,22 @@ app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
   res.json(data ? { ...data, email_verified: data.email_verified !== false } : data);
 });
 
+async function ensureAdministratorRemains(targetRole, newRole, res) {
+  if (targetRole !== 'admin' || newRole === 'admin') return true;
+  const { count, error } = await supabase.from('users')
+    .select('id', { count: 'exact', head: true }).eq('role', 'admin');
+  if (error) {
+    console.error('Admin role count failed:', error.message);
+    res.status(503).json({ error: 'Could not verify administrator accounts. Please try again later.' });
+    return false;
+  }
+  if (count <= 1) {
+    res.status(409).json({ error: 'At least one administrator account must remain.' });
+    return false;
+  }
+  return true;
+}
+
 function safeUser(user) {
   if (!user) return user;
   const safe = { ...user };
@@ -367,6 +386,9 @@ function safeUser(user) {
     'password_reset_token_hash',
     'password_reset_expires',
   ]) delete safe[field];
+  for (const [field, folder] of Object.entries(PROFILE_PHOTO_FIELDS)) {
+    if (safe[field] && !isOwnedProfilePhotoUrl(safe[field], user.id, folder, supabaseUrl, PUBLIC_BUCKET)) delete safe[field];
+  }
   return safe;
 }
 
@@ -394,7 +416,8 @@ async function hashSecurityQuestions(questions) {
 
 // Only these profile fields can be edited by the learner, and only with sane values.
 const PROFILE_FIELDS = ['full_name', 'phone_number', 'grade', 'bank_name', 'account_holder', 'account_number', 'account_type'];
-function sanitiseProfile(body) {
+
+function sanitiseProfile(body, userId) {
   const updates = {};
   for (const key of PROFILE_FIELDS) {
     const value = body?.[key];
@@ -404,6 +427,18 @@ function sanitiseProfile(body) {
     if (key === 'grade' && !['Grade 10', 'Grade 11', 'Grade 12'].includes(value)) return { error: 'Invalid grade.' };
     if (key === 'phone_number' && !/^[0-9+()\s-]{7,20}$/.test(value)) return { error: 'Invalid phone number.' };
     updates[key] = value.trim();
+  }
+  for (const [field, folder] of Object.entries(PROFILE_PHOTO_FIELDS)) {
+    const value = body?.[field];
+    if (value === undefined) continue;
+    if (value === null || value === '') {
+      updates[field] = null;
+      continue;
+    }
+    if (!isOwnedProfilePhotoUrl(value, userId, folder, supabaseUrl, PUBLIC_BUCKET)) {
+      return { error: `Invalid value for ${field}.` };
+    }
+    updates[field] = value;
   }
   for (const key of Object.keys(updates)) if (updates[key] === undefined) delete updates[key];
   return { updates };
@@ -447,7 +482,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 
 // PATCH /api/auth/me
 app.patch('/api/auth/me', requireAuth, async (req, res) => {
-  const { updates, error: invalid } = sanitiseProfile(req.body);
+  const { updates, error: invalid } = sanitiseProfile(req.body, req.user.id);
   if (invalid) return res.status(400).json({ error: invalid });
   if (!Object.keys(updates).length) return res.json(safeUser(req.user));
   const { data, error } = await supabase
@@ -510,6 +545,7 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'A valid email, a name, and a password of at least 8 characters are required.' });
   }
   const securityQuestions = validateSecurityQuestions(req.body.security_questions);
+  const returnUrl = getSafeReturnUrl(req.body.return_url);
   if (!securityQuestions) {
     return res.status(400).json({ error: 'Choose two different security questions and provide an answer of at least 3 characters for each.' });
   }
@@ -548,7 +584,7 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'Could not create your account. Please try again.' });
   }
   try {
-    await sendConfirmationEmail(data);
+    await sendConfirmationEmail(data, returnUrl);
   } catch (mailError) {
     console.error('Account confirmation email failed:', mailError.message);
     return res.status(503).json({
@@ -598,7 +634,7 @@ function getAppOrigin() {
   }
 }
 
-async function sendConfirmationEmail(user) {
+async function sendConfirmationEmail(user, returnUrl) {
   const mailer = getMailer();
   const appOrigin = getAppOrigin();
   if (!mailer || !appOrigin) {
@@ -613,7 +649,11 @@ async function sendConfirmationEmail(user) {
   }).eq('id', user.id).eq('email_verified', false);
   if (saveTokenError) throw new Error(`Could not save confirmation token: ${saveTokenError.message}`);
 
-  const confirmationLink = `${appOrigin}/ConfirmAccount?token=${encodeURIComponent(token)}`;
+  const confirmationUrl = new URL('/ConfirmAccount', appOrigin);
+  confirmationUrl.searchParams.set('token', token);
+  const safeReturnUrl = getSafeReturnUrl(returnUrl);
+  if (safeReturnUrl) confirmationUrl.searchParams.set('return_url', safeReturnUrl);
+  const confirmationLink = confirmationUrl.toString();
   try {
     const delivery = await mailer.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
@@ -681,7 +721,7 @@ app.post('/api/auth/resend-confirmation', async (req, res) => {
     return res.json({ message: 'If this account needs confirmation, a new link will be sent.' });
   }
   try {
-    await sendConfirmationEmail(user);
+    await sendConfirmationEmail(user, req.body.return_url);
   } catch (mailError) {
     console.error('Confirmation resend email failed:', mailError.message);
     return res.status(503).json({ error: 'The confirmation email could not be sent. Please try again later.' });
@@ -719,7 +759,7 @@ function getMailer() {
 }
 const normaliseEmail = (e) => String(e || '').trim().toLowerCase();
 
-async function sendPasswordResetInstructions(userId, email) {
+async function sendPasswordResetInstructions(userId, email, returnUrl) {
   const mailer = getMailer();
   if (!mailer) return 'Password reset email is not configured on this server.';
   const otp = String(crypto.randomInt(100000, 1000000));
@@ -740,7 +780,13 @@ async function sendPasswordResetInstructions(userId, email) {
 
   try {
     const appOrigin = getAppOrigin();
-    const resetLink = appOrigin ? `${appOrigin}/ResetPassword?token=${encodeURIComponent(resetToken)}` : '';
+    const resetUrl = appOrigin ? new URL('/ResetPassword', appOrigin) : null;
+    if (resetUrl) {
+      resetUrl.searchParams.set('token', resetToken);
+      const safeReturnUrl = getSafeReturnUrl(returnUrl);
+      if (safeReturnUrl) resetUrl.searchParams.set('return_url', safeReturnUrl);
+    }
+    const resetLink = resetUrl?.toString() || '';
     const delivery = await mailer.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: email,
@@ -770,6 +816,7 @@ async function sendPasswordResetInstructions(userId, email) {
 
 app.post('/api/auth/forgot-password', async (req, res) => {
   const email = normaliseEmail(req.body.email);
+  const returnUrl = getSafeReturnUrl(req.body.return_url);
   if (!email) return res.status(400).json({ error: 'Email is required' });
   const generic = { message: 'If an account exists with this email, password reset instructions have been sent.' };
   if (!getMailer()) {
@@ -783,7 +830,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   }
   if (!user) return res.json(generic);
 
-  const sendError = await sendPasswordResetInstructions(user.id, email);
+  const sendError = await sendPasswordResetInstructions(user.id, email, returnUrl);
   if (sendError) return res.status(503).json({ error: sendError });
   res.json(generic);
 });
@@ -975,7 +1022,7 @@ app.post('/api/auth/reset-with-security-questions', async (req, res) => {
     });
   }
 
-  const sendError = await sendPasswordResetInstructions(user.id, email);
+  const sendError = await sendPasswordResetInstructions(user.id, email, getSafeReturnUrl(req.body.return_url));
   if (sendError) return res.status(503).json({ error: sendError });
   res.json({
     message: 'If the account and answers are correct, password reset instructions have been emailed.',
@@ -1053,7 +1100,7 @@ app.get('/api/entities/:entity', authenticatePrivateEntityRead, async (req, res)
     query = query.eq('id', req.user.id);
   }
   if (req.user && req.user.role !== 'admin') {
-    if (['Favorite', 'XPEvent', 'Notification', 'VideoProgress', 'Feedback'].includes(entity)) {
+    if (['Favorite', 'XPEvent', 'Notification', 'VideoProgress', 'Feedback', 'UserBadge'].includes(entity)) {
       query = query.eq('user_email', req.user.email);
     } else if (entity === 'Message') {
       query = query.or(`sender_email.eq.${req.user.email},recipient_email.eq.${req.user.email}`);
@@ -1129,7 +1176,7 @@ app.get('/api/entities/:entity/:id', authenticatePrivateEntityRead, async (req, 
       return res.status(404).json({ error: 'Not found' });
     }
   }
-  if (req.user && req.user.role !== 'admin' && ['Favorite', 'XPEvent', 'Notification', 'Message', 'VideoProgress', 'Feedback'].includes(entity) && !ownsRecord(data, req.user)) {
+  if (req.user && req.user.role !== 'admin' && ['Favorite', 'XPEvent', 'Notification', 'Message', 'VideoProgress', 'Feedback', 'UserBadge'].includes(entity) && !ownsRecord(data, req.user)) {
     return res.status(404).json({ error: 'Not found' });
   }
   const safeData = redactCommentRecord(entity, redactStudyGroupRecord(entity, data, req.user));
@@ -1147,10 +1194,47 @@ app.post('/api/entities/:entity', requireAuth, async (req, res) => {
   if (['Video', 'Announcement', 'Badge', 'UserBadge'].includes(entity) && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Administrator access required.' });
   }
+  if (entity === 'StudyGroupMember') {
+    const groupId = req.body?.group_id;
+    if (typeof groupId !== 'string' || !groupId) {
+      return res.status(400).json({ error: 'A study group is required.' });
+    }
+    const { data, error } = await supabase.rpc('join_study_group', {
+      p_group_id: groupId,
+      p_user_email: req.user.email,
+    });
+    if (error) {
+      console.error('Study group join failed:', error.message);
+      return res.status(503).json({ error: 'Could not join this study group. Please try again later.' });
+    }
+    const result = data?.[0];
+    if (!result?.was_joined) {
+      const responses = {
+        group_not_found: [404, 'Study group not found.'],
+        already_member: [409, 'You have already joined this study group.'],
+        group_full: [409, 'This study group is full.'],
+      };
+      const [status, message] = responses[result?.reason] || [503, 'Could not join this study group.'];
+      return res.status(status).json({ error: message });
+    }
+    return res.status(201).json({ group_id: groupId, is_current_user: true });
+  }
   const payload = { ...req.body };
   if (entity === 'Video') payload.video_url = unsignPrivate(payload.video_url);
   if (hasLongText(payload)) return res.status(400).json({ error: 'Text is too long.' });
   for (const field of ['created_at', 'created_date', 'updated_at', 'has_notes']) delete payload[field];
+  if (entity === 'StudyGroup') {
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    const description = typeof payload.description === 'string' ? payload.description.trim() : '';
+    if (!name || name.length > 100 || description.length > 500) {
+      return res.status(400).json({ error: 'Group names must be 1–100 characters and descriptions up to 500 characters.' });
+    }
+    if (!Number.isInteger(payload.max_members) || payload.max_members < 2 || payload.max_members > 50) {
+      return res.status(400).json({ error: 'A study group must allow between 2 and 50 members.' });
+    }
+    payload.name = name;
+    payload.description = description;
+  }
   payload.id = uuidv4();
   if (['ForumPost', 'ForumReply', 'StudyGroupMember', 'Feedback'].includes(entity)) {
     payload.user_email = req.user.email;
@@ -1204,6 +1288,9 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
   if (entity === 'Video' && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Administrator access required.' });
   }
+  if (entity === 'StudyGroupMember' && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Study group memberships can only be changed by joining or leaving a group.' });
+  }
 
   if (entity === 'User') {
     if (req.user.role !== 'admin' && req.user.id !== id) {
@@ -1224,6 +1311,16 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
         }
       }
       if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update.' });
+      if (updates.role !== undefined) {
+        const { data: target, error: targetError } = await supabase.from('users')
+          .select('role').eq('id', id).maybeSingle();
+        if (targetError) return res.status(503).json({ error: 'Could not verify the target account role.' });
+        if (!target) return res.status(404).json({ error: 'Account not found.' });
+        if (id === req.user.id && updates.role !== 'admin') {
+          return res.status(409).json({ error: 'You cannot remove your own administrator role.' });
+        }
+        if (!(await ensureAdministratorRemains(target.role, updates.role, res))) return;
+      }
       const { data, error } = await supabase.from(TABLE(entity)).update(updates).eq('id', id).select(PUBLIC_USER_FIELDS).single();
       if (error) return res.status(400).json({ error: 'Could not update the user.' });
       return res.json(normalise(data));
@@ -1266,6 +1363,34 @@ app.patch('/api/entities/:entity/:id', requireAuth, async (req, res) => {
   }
 
   const updates = { ...req.body };
+  if (entity === 'StudyGroup') {
+    if (updates.name !== undefined) {
+      if (typeof updates.name !== 'string' || !updates.name.trim() || updates.name.trim().length > 100) {
+        return res.status(400).json({ error: 'Group names must be 1–100 characters.' });
+      }
+      updates.name = updates.name.trim();
+    }
+    if (updates.description !== undefined) {
+      if (typeof updates.description !== 'string' || updates.description.trim().length > 500) {
+        return res.status(400).json({ error: 'Group descriptions must be at most 500 characters.' });
+      }
+      updates.description = updates.description.trim();
+    }
+    if (updates.max_members !== undefined) {
+      if (!Number.isInteger(updates.max_members) || updates.max_members < 2 || updates.max_members > 50) {
+        return res.status(400).json({ error: 'A study group must allow between 2 and 50 members.' });
+      }
+      const { count, error } = await supabase.from('study_group_members')
+        .select('id', { count: 'exact', head: true }).eq('group_id', id);
+      if (error) {
+        console.error('Study group capacity could not be checked:', error.message);
+        return res.status(503).json({ error: 'Could not verify the current group size.' });
+      }
+      if (updates.max_members < count) {
+        return res.status(409).json({ error: 'Maximum members cannot be fewer than the current group size.' });
+      }
+    }
+  }
   if (entity === 'Video' && updates.video_url) updates.video_url = unsignPrivate(updates.video_url);
   for (const field of ['id', 'created_at', 'created_date', 'updated_at', 'has_notes']) delete updates[field];
   if (entity === 'Comment') {
@@ -1507,6 +1632,53 @@ app.post('/api/functions/awardXP', requireAuth, async (req, res) => {
   res.json(data);
 });
 
+app.post('/api/functions/awardBadge', requireAuth, async (req, res) => {
+  const { user_email: requestedEmail, badge_type: badgeType, threshold } = req.body || {};
+  const allowedTypes = new Set(['level_up', 'streak_3', 'streak_7', 'streak_30']);
+  if (
+    (requestedEmail && String(requestedEmail).toLowerCase() !== req.user.email.toLowerCase())
+    || !allowedTypes.has(badgeType)
+    || (badgeType === 'level_up' && (!Number.isInteger(threshold) || threshold < 2))
+  ) {
+    return res.status(400).json({ error: 'Invalid badge award request.' });
+  }
+
+  const { data, error } = await supabase.rpc('award_user_badge', {
+    p_user_id: req.user.id,
+    p_badge_category: badgeType,
+    p_level_threshold: badgeType === 'level_up' ? threshold : null,
+  }).single();
+  if (error) {
+    console.error('Badge award failed:', error.message);
+    return res.status(503).json({ error: 'Could not award this badge. Please try again later.' });
+  }
+  res.json(data);
+});
+
+app.post('/api/functions/getLeaderboard', requireAuth, async (req, res) => {
+  const requestedLimit = Number(req.body?.limit ?? 50);
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+    return res.status(400).json({ error: 'Leaderboard limit must be a positive whole number.' });
+  }
+  const limit = Math.min(requestedLimit, 100);
+  const { data, error } = await supabase.from('users')
+    .select('id,full_name,xp,level,current_streak')
+    .eq('role', 'student')
+    .order('xp', { ascending: false, nullsFirst: false })
+    .limit(limit);
+  if (error) {
+    console.error('Leaderboard could not be loaded:', error.message);
+    return res.status(503).json({ error: 'Could not load the leaderboard. Please try again later.' });
+  }
+  res.json((data || []).map((student) => ({
+    id: student.id,
+    name: student.full_name || 'Student',
+    xp: student.xp || 0,
+    level: student.level || 1,
+    streak: student.current_streak || 0,
+  })));
+});
+
 app.post('/api/functions/updateStreak', requireAuth, async (req, res) => {
   const activityDate = new Date().toISOString().slice(0, 10);
   const { data, error } = await supabase.rpc('record_user_activity_streak', {
@@ -1652,6 +1824,15 @@ app.post('/api/functions/updateUserRole', requireAdmin, async (req, res) => {
   if (req.user.id === user_id && role !== 'admin') {
     return res.status(400).json({ error: 'Cannot remove your own admin role.' });
   }
+
+  const { data: target, error: targetError } = await supabase.from('users')
+    .select('role').eq('id', user_id).maybeSingle();
+  if (targetError) {
+    console.error('Admin role lookup failed:', targetError.message);
+    return res.status(503).json({ error: 'Could not update this account role. Please try again later.' });
+  }
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+  if (!(await ensureAdministratorRemains(target.role, role, res))) return;
   
   const { data, error } = await supabase
     .from('users')
@@ -1781,6 +1962,7 @@ app.post('/api/payfast-checkout', limiter(60_000, 30, 'Too many checkout attempt
     || fields.frequency !== '3'
     || fields.cycles !== '0'
     || !/^\d{4}-\d{2}-\d{2}$/.test(fields.billing_date)
+    || fields.billing_date < new Date().toISOString().slice(0, 10)
     || !userId
     || !/^\d+$/.test(fields.m_payment_id.slice(userId.length + 1))
     || !fields.m_payment_id.startsWith(`${userId}_`)
@@ -2026,16 +2208,22 @@ app.get('/api/videos/:id/stream', async (req, res) => {
   Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
 });
 
-let bucketReady = null;
-function ensurePrivateBucket() {
-  bucketReady ||= supabase.storage.createBucket(PRIVATE_BUCKET, { public: false })
+const bucketReadiness = new Map();
+function ensureBucket(bucket, isPublic) {
+  if (!bucketReadiness.has(bucket)) {
+    const ready = supabase.storage.createBucket(bucket, { public: isPublic })
     .then(({ error }) => {
       if (error && !/already exists|duplicate/i.test(error.message)) {
-        bucketReady = null;
         throw error;
       }
+    })
+    .catch((error) => {
+      bucketReadiness.delete(bucket);
+      throw error;
     });
-  return bucketReady;
+    bucketReadiness.set(bucket, ready);
+  }
+  return bucketReadiness.get(bucket);
 }
 
 app.post('/api/upload', requireAdmin, limiter(60_000, 30, 'Too many uploads. Please wait.'), upload.single('file'), async (req, res) => {
@@ -2049,8 +2237,8 @@ app.post('/api/upload', requireAdmin, limiter(60_000, 30, 'Too many uploads. Ple
   const fileName = `${kind}/${uuidv4()}.${ext}`;
   try {
     const isPrivate = kind !== 'image';
-    if (isPrivate) await ensurePrivateBucket();
     const bucket = isPrivate ? PRIVATE_BUCKET : PUBLIC_BUCKET;
+    await ensureBucket(bucket, !isPrivate);
     const { error } = await supabase.storage.from(bucket).upload(fileName, req.file.buffer, {
       contentType: req.file.mimetype,
       upsert: false,
@@ -2062,6 +2250,73 @@ app.post('/api/upload', requireAdmin, limiter(60_000, 30, 'Too many uploads. Ple
   } catch (err) {
     console.error('Upload error:', err.message);
     res.status(500).json({ error: 'Upload failed. Please try again.' });
+  }
+});
+
+app.post('/api/uploads/sign', requireAdmin, limiter(60_000, 30, 'Too many uploads. Please wait.'), async (req, res) => {
+  const { name, contentType, size } = req.body || {};
+  if (typeof name !== 'string' || typeof contentType !== 'string' || !Number.isSafeInteger(size) || size <= 0) {
+    return res.status(400).json({ error: 'A file name, content type, and positive file size are required.' });
+  }
+
+  const kind = req.body?.kind === 'notes'
+    ? 'notes'
+    : req.body?.kind === 'image' || contentType.startsWith('image/')
+      ? 'image'
+      : 'video';
+
+  const validationError = getUploadValidationError(kind, contentType, name, size);
+  if (validationError) return res.status(validationError.status).json({ error: validationError.message });
+
+  const extension = name.split('.').pop().toLowerCase();
+  const filePath = `${kind}/${uuidv4()}.${extension}`;
+  const isPrivate = kind !== 'image';
+  const bucket = isPrivate ? PRIVATE_BUCKET : PUBLIC_BUCKET;
+
+  try {
+    await ensureBucket(bucket, !isPrivate);
+    const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(filePath);
+    if (error) {
+      console.error('Signed upload URL creation failed:', error.message);
+      return res.status(503).json({ error: 'Could not prepare the upload. Please try again.' });
+    }
+
+    const file_url = isPrivate
+      ? `private:${filePath}`
+      : supabase.storage.from(bucket).getPublicUrl(filePath).data.publicUrl;
+    res.json({ signedUrl: data.signedUrl, file_url });
+  } catch (error) {
+    console.error('Signed upload preparation failed:', error.message);
+    res.status(503).json({ error: 'Could not prepare the upload. Please try again.' });
+  }
+});
+
+app.post('/api/profile/media/sign', requireAuth, limiter(60_000, 30, 'Too many uploads. Please wait.'), async (req, res) => {
+  const { slot, name, contentType, size } = req.body || {};
+  const isValidSlot = typeof slot === 'string' && Object.prototype.hasOwnProperty.call(PROFILE_PHOTO_FIELDS, slot);
+  const folder = isValidSlot ? PROFILE_PHOTO_FIELDS[slot] : null;
+  if (!folder || typeof name !== 'string' || typeof contentType !== 'string' || !Number.isSafeInteger(size) || size <= 0) {
+    return res.status(400).json({ error: 'Choose a profile photo and upload a valid image file.' });
+  }
+
+  const validationError = getUploadValidationError('profilePhoto', contentType, name, size);
+  if (validationError) return res.status(validationError.status).json({ error: validationError.message });
+
+  const extension = name.split('.').pop().toLowerCase();
+  const filePath = `profiles/${req.user.id}/${folder}/${uuidv4()}.${extension}`;
+  try {
+    await ensureBucket(PUBLIC_BUCKET, true);
+    const { data, error } = await supabase.storage.from(PUBLIC_BUCKET).createSignedUploadUrl(filePath);
+    if (error) {
+      console.error('Profile photo upload URL creation failed:', error.message);
+      return res.status(503).json({ error: 'Could not prepare your photo upload. Please try again.' });
+    }
+
+    const file_url = supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(filePath).data.publicUrl;
+    res.json({ signedUrl: data.signedUrl, file_url });
+  } catch (error) {
+    console.error('Profile photo upload preparation failed:', error.message);
+    res.status(503).json({ error: 'Could not prepare your photo upload. Please try again.' });
   }
 });
 
@@ -2089,7 +2344,7 @@ app.post('/api/functions/downloadNotes', requireAuth, async (req, res) => {
   if (url.startsWith('private:')) {
     const notesPath = url.slice('private:'.length);
     const requestedExtension = notesPath.split('.').pop()?.toLowerCase();
-    const extension = ['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(requestedExtension)
+    const extension = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(requestedExtension)
       ? requestedExtension
       : 'pdf';
     const downloadName = (video.title || 'notes').replace(/[^\w -]/g, '') || 'notes';
@@ -2141,7 +2396,6 @@ function normalise(row) {
 
 // ─── Error handler ────────────────────────────────────────────────────────────
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
-// eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large.' });
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body.' });
