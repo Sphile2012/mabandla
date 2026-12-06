@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Building2, CalendarClock, CheckCircle2, FileText, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { Application } from '../types';
 import { getApplications, updateApplication } from '../services/applicationService';
 import { getApiError } from '../utils/apiError';
@@ -11,9 +12,20 @@ export default function ApplicationsPage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [canPrepareApplications, setCanPrepareApplications] = useState(false);
   useEffect(() => {
-    getApplications()
-      .then(setApplications)
+    Promise.all([getApplications(), api.get('/api/payments/status')])
+      .then(([applicationData, billingResponse]) => {
+        setApplications(applicationData);
+        const subscription = billingResponse.data.data?.subscription;
+        const trialEnd = typeof subscription?.subscription_trial_ends_at === 'string'
+          ? Date.parse(subscription.subscription_trial_ends_at)
+          : 0;
+        const trialActive = typeof subscription?.subscription_status === 'string'
+          && ['trialing', 'cancelled'].includes(subscription.subscription_status)
+          && trialEnd > Date.now();
+        setCanPrepareApplications(subscription?.subscription_status === 'active' || trialActive);
+      })
       .catch(loadError => setError(getApiError(loadError, 'Could not load applications.')))
       .finally(() => setLoading(false));
   }, []);
@@ -51,6 +63,10 @@ export default function ApplicationsPage() {
   const canApprove = allDecided && coverLetter.trim().length > 0;
   async function savePreparation(status: Application['status']) {
     if (!app) return;
+    if (!canPrepareApplications) {
+      setError('Start the 3-day free trial or subscribe before preparing or approving applications.');
+      return;
+    }
     setSaving(true);
     setSavedMessage('');
     setError('');
@@ -99,6 +115,12 @@ export default function ApplicationsPage() {
 
   return (
     <div className="stack">
+      {!canPrepareApplications && (
+        <div className="warning" role="note">
+          Prepare and approve applications with the R29/month plan, including a 3-day free trial. Job browsing and profile editing stay free.{' '}
+          <Link to="/pricing">View plan and trial terms</Link>
+        </div>
+      )}
       <section className="readiness-hero shadow-glow ring-1 ring-white/20" style={{ gridTemplateColumns: '1fr auto' }}>
         <div className="stack-sm">
           <div style={{ fontWeight: 700, opacity: 0.9 }}>Prepare for your next application</div>
@@ -190,7 +212,7 @@ export default function ApplicationsPage() {
             <input type="checkbox" checked={aiConsent} onChange={event => setAiConsent(event.target.checked)} />
             <span>Allow my profile details and this application’s role information to be sent to the configured AI provider to draft a cover letter.</span>
           </label>
-          <button className="secondary" onClick={() => void generateCoverLetter()} disabled={!aiConsent || generating}>
+          <button className="secondary" onClick={() => void generateCoverLetter()} disabled={!canPrepareApplications || !aiConsent || generating}>
             {generating ? 'Generating…' : 'Generate draft'}
           </button>
         </div>
@@ -221,8 +243,8 @@ export default function ApplicationsPage() {
           <label className="checkline"><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} /> <span><strong>I approve this application for submission/handoff.</strong> I understand nothing is submitted without this approval.</span></label>
         </div>
         <div className="row">
-          <button disabled={!canApprove || !approved || saving} onClick={() => void savePreparation('awaiting_approval')}>{saving ? 'Saving…' : 'Save approval'}</button>
-          <button className="secondary" disabled={saving} onClick={() => void savePreparation('preparing')}>{saving ? 'Saving…' : 'Save draft'}</button>
+          <button disabled={!canPrepareApplications || !canApprove || !approved || saving} onClick={() => void savePreparation('awaiting_approval')}>{saving ? 'Saving…' : 'Save approval'}</button>
+          <button className="secondary" disabled={!canPrepareApplications || saving} onClick={() => void savePreparation('preparing')}>{saving ? 'Saving…' : 'Save draft'}</button>
         </div>
         {savedMessage && <div className="success" role="status">{savedMessage}</div>}
         {!canApprove && <div className="warning">Complete all review items (decide on every CV edit and ensure cover letter is present) before approval.</div>}

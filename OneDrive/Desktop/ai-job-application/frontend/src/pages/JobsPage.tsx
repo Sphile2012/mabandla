@@ -170,6 +170,7 @@ export default function JobsPage() {
     { name: 'LinkedIn Jobs', url: linkedInUrl, description: 'Search roles on LinkedIn' },
     { name: 'Indeed South Africa', url: indeedUrl, description: 'Search roles on Indeed' },
     { name: 'PNet', url: 'https://www.pnet.co.za/', description: 'Browse South African vacancies' },
+    { name: 'Careers24', url: 'https://www.careers24.com/', description: 'Browse South African vacancies' },
     { name: 'The Muse', url: 'https://www.themuse.com/search', description: 'Explore company and career listings' },
     { name: 'Arbeitnow', url: 'https://www.arbeitnow.com/', description: 'Browse external job listings' },
     { name: 'Remote OK', url: 'https://remoteok.com/', description: 'Explore remote roles' }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { supabase } from '../lib/supabase.js';
 import { authenticate } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { assertApplicationSubscription } from '../middleware/subscription.js';
 import type { ApplicationStatus, AuthenticatedRequest } from '../types/index.js';
 
 const router = Router();
@@ -38,6 +39,18 @@ function optionalText(value: unknown, field: string, limit = 2000): string | nul
 
 function validStatus(value: unknown): value is ApplicationStatus {
   return typeof value === 'string' && applicationStatuses.includes(value as ApplicationStatus);
+}
+
+function needsApplicationSubscription(status: ApplicationStatus, body: Record<string, unknown>): boolean {
+  return ['preparing', 'awaiting_approval', 'submitted'].includes(status)
+    || ['tailored_cv_suggestions', 'cover_letter_draft', 'application_answers']
+      .some(field => {
+        const value = body[field];
+        if (value === undefined || value === null) return false;
+        if (typeof value === 'string') return Boolean(value.trim());
+        if (typeof value === 'object') return Object.keys(value).length > 0;
+        return true;
+      });
 }
 
 function optionalDate(value: unknown): string | null {
@@ -87,6 +100,9 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
     const body = isRecord(req.body) ? req.body : {};
     const status = body.status === undefined ? 'saved' : body.status;
     if (!validStatus(status)) throw new AppError(400, 'Choose a valid application status.');
+    if (needsApplicationSubscription(status, body)) {
+      await assertApplicationSubscription(req.user!.id);
+    }
     const row = {
       user_id: req.user!.id,
       job_listing_id: typeof body.job_listing_id === 'string' && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(body.job_listing_id)
@@ -142,6 +158,13 @@ router.patch('/:id', async (req: AuthenticatedRequest, res, next) => {
       .maybeSingle();
     if (existingError) throw existingError;
     if (!existing) throw new AppError(404, 'Application not found.');
+    const targetStatus = body.status === undefined ? 'saved' : body.status;
+    if (!validStatus(targetStatus)) {
+      throw new AppError(400, 'Choose a valid application status.');
+    }
+    if (needsApplicationSubscription(targetStatus, body)) {
+      await assertApplicationSubscription(req.user!.id);
+    }
 
     const updates: Record<string, unknown> = {
       last_updated_at: new Date().toISOString(),

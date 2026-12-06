@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Banknote, Bell, Briefcase, ClipboardCheck, FileText, GraduationCap, HelpCircle, LayoutDashboard, LogOut, Menu, MessageSquare, Search, Shield, Sparkles, User, X } from 'lucide-react';
+import { Banknote, Bell, Briefcase, ClipboardCheck, Code2, FileText, GraduationCap, HelpCircle, LayoutDashboard, LogOut, Menu, MessageSquare, Search, Shield, Sparkles, User, X } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { JoblyLogo } from './JoblyLogo';
 import api from '../lib/api';
@@ -41,6 +41,7 @@ const navSections = [
     title: 'Growth & Support',
     items: [
       { to: '/interview-prep', label: 'AI Prep', icon: MessageSquare },
+      { to: '/technical-practice', label: 'Technical Practice', icon: Code2 },
       { to: '/skills', label: 'Skills Development', icon: GraduationCap },
       { to: '/help', label: 'Help & Support', icon: HelpCircle },
       { to: '/privacy', label: 'Privacy & Security', icon: Shield },

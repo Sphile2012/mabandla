@@ -9,7 +9,6 @@ export default function LoginPage() {
   const authLoading = useAuthStore(state => state.loading);
   const [localError, setLocalError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [linkedInLoading, setLinkedInLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -35,22 +34,11 @@ export default function LoginPage() {
     }
   }
 
-  async function onLinkedIn() {
-    setLocalError(null);
-    setLinkedInLoading(true);
-    try {
-      await authService.signInWithLinkedIn();
-    } catch (err: any) {
-      setLinkedInLoading(false);
-      setLocalError(err?.message || 'LinkedIn sign-in is unavailable.');
-    }
-  }
-
   return (
     <div className="auth-wrap">
       <div className="card stack" style={{ width: '100%', maxWidth: 480 }}>
         <h1>Log in</h1>
-        <p className="muted">Sign in with email and password or use a connected account.</p>
+        <p className="muted">Sign in with email and password, or continue with Google.</p>
         {localError && <div className="error">{localError}</div>}
         <form className="stack" onSubmit={onSubmit}>
           <div className="field">
@@ -68,14 +56,9 @@ export default function LoginPage() {
           <Link to="/forgot-password">Reset password</Link>
         </div>
         <div className="divider"><span>or</span></div>
-        <div className="grid2">
-          <button type="button" className="secondary" onClick={onGoogle} disabled={googleLoading}>
-            {googleLoading ? 'Redirecting...' : 'Continue with Google'}
-          </button>
-          <button type="button" className="secondary" onClick={onLinkedIn} disabled={linkedInLoading}>
-            {linkedInLoading ? 'Redirecting...' : 'Continue with LinkedIn'}
-          </button>
-        </div>
+        <button type="button" className="secondary" onClick={onGoogle} disabled={googleLoading}>
+          {googleLoading ? 'Redirecting...' : 'Continue with Google'}
+        </button>
         <p className="muted">No account yet? <Link to="/register">Create one</Link></p>
       </div>
     </div>

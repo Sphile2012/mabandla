@@ -5,11 +5,12 @@ import api from '../lib/api';
 import { getApiError } from '../utils/apiError';
 
 interface Plan {
-  id: 'starter' | 'career_plus' | 'premium_ai';
+  id: 'starter';
   name: string;
   amount: number;
   currency: string;
   interval: 'month';
+  trialDays: number;
 }
 
 interface PaymentStatus {
@@ -17,6 +18,8 @@ interface PaymentStatus {
     subscription_plan: string;
     subscription_status: string;
     subscription_updated_at: string | null;
+    subscription_trial_started_at: string | null;
+    subscription_trial_ends_at: string | null;
   };
   payments: Array<{
     id: string;
@@ -24,6 +27,7 @@ interface PaymentStatus {
     amount: number;
     currency: string;
     status: string;
+    is_trial: boolean;
     created_at: string;
   }>;
 }
@@ -40,6 +44,7 @@ export default function PricingPage() {
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkoutPlan, setCheckoutPlan] = useState('');
+  const [trialConsent, setTrialConsent] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -65,10 +70,14 @@ export default function PricingPage() {
   }, [searchParams]);
 
   async function checkout(planId: Plan['id']) {
+    if (!trialConsent) {
+      setError('Consent to the 3-day trial and recurring monthly billing is required.');
+      return;
+    }
     setCheckoutPlan(planId);
     setError('');
     try {
-      const response = await api.post('/api/payments/checkout', { planId });
+      const response = await api.post('/api/payments/checkout', { planId, trialConsent: true });
       const checkoutData: CheckoutResponse = response.data.data;
       const target = new URL(checkoutData.url);
       if (!['sandbox.payfast.co.za', 'www.payfast.co.za'].includes(target.hostname)) {
@@ -96,6 +105,11 @@ export default function PricingPage() {
 
   const currentPlan = paymentStatus?.subscription.subscription_plan || 'free';
   const currentStatus = paymentStatus?.subscription.subscription_status || 'free';
+  const trialEndsAt = paymentStatus?.subscription.subscription_trial_ends_at;
+  const trialAvailable = !paymentStatus?.subscription.subscription_trial_started_at;
+  const trialHasAccess = (currentStatus === 'trialing' || currentStatus === 'cancelled')
+    && Boolean(trialEndsAt && Date.parse(trialEndsAt) > Date.now());
+  const hasAccess = currentStatus === 'active' || trialHasAccess;
 
   return (
     <div className="stack">
@@ -114,6 +128,9 @@ export default function PricingPage() {
           <div>
             <strong>Current plan: {currentPlan.replace('_', ' ')}</strong>
             <div className="muted">Subscription status: {currentStatus}</div>
+            {currentStatus === 'trialing' && trialEndsAt && (
+              <div className="muted">Your trial ends {new Date(trialEndsAt).toLocaleString()}. No charge is due before then.</div>
+            )}
           </div>
           {paymentStatus.subscription.subscription_updated_at && (
             <small>Updated {new Date(paymentStatus.subscription.subscription_updated_at).toLocaleDateString()}</small>
@@ -123,16 +140,28 @@ export default function PricingPage() {
 
       <div className="grid2">
         {plans.map(plan => {
-          const isCurrent = currentPlan === plan.id && currentStatus === 'active';
+          const isCurrent = hasAccess;
           return (
             <div key={plan.id} className="card stack card-3d">
               <span className="eyebrow">{plan.name}</span>
               <h2>R{plan.amount}<small> / month</small></h2>
-              <p className="muted">Monthly Talentra subscription billed securely through PayFast. Your selected plan activates after the server verifies the payment notification.</p>
-              <button type="button" className={isCurrent ? 'secondary' : ''} disabled={loading || isCurrent || Boolean(checkoutPlan)} onClick={() => void checkout(plan.id)}>
-                {isCurrent ? <><BadgeCheck size={16} /> Current plan</> : <><CreditCard size={16} /> {checkoutPlan === plan.id ? 'Connecting to PayFast…' : 'Subscribe with PayFast'}</>}
+              <p className="muted">{trialAvailable
+                ? 'Start with 3 days free. No charge today; after the trial, PayFast automatically charges R29 monthly until you cancel.'
+                : 'PayFast charges R29 now and renews monthly until you cancel.'}</p>
+              {!isCurrent && (
+                <label className="checkline">
+                  <input type="checkbox" checked={trialConsent} onChange={event => setTrialConsent(event.target.checked)} />
+                  <span>{trialAvailable
+                    ? 'I authorize PayFast to securely store my payment method and charge R29 monthly after the 3-day free trial. I can cancel before the trial ends to avoid the first charge.'
+                    : 'I authorize PayFast to charge R29 now and renew monthly until I cancel.'}</span>
+                </label>
+              )}
+              <button type="button" className={isCurrent ? 'secondary' : ''} disabled={loading || isCurrent || !trialConsent || Boolean(checkoutPlan)} onClick={() => void checkout(plan.id)}>
+                {isCurrent
+                  ? <><BadgeCheck size={16} /> {trialHasAccess ? 'Trial active' : 'Subscription active'}</>
+                  : <><CreditCard size={16} /> {checkoutPlan === plan.id ? 'Connecting to PayFast…' : trialAvailable ? 'Start 3-day free trial' : 'Subscribe for R29/month'}</>}
               </button>
-              <small>Recurring monthly payment. Review and manage the subscription through PayFast.</small>
+              <small>PayFast hosted checkout. Recurring billing and cancellation are managed through PayFast.</small>
             </div>
           );
         })}
@@ -144,8 +173,14 @@ export default function PricingPage() {
           <div className="list">
             {paymentStatus.payments.map(payment => (
               <div key={payment.id} className="list-item row-between">
-                <span>{payment.plan_id.replace('_', ' ')} · {payment.currency} {Number(payment.amount).toFixed(2)}</span>
-                <span className={`badge ${payment.status === 'complete' ? 'success' : payment.status === 'pending' ? 'warning' : ''}`}>{payment.status}</span>
+                <span>{payment.is_trial
+                  ? `3-day trial → R${Number(payment.amount).toFixed(2)}/month`
+                  : `${payment.plan_id.replace('_', ' ')} · ${payment.currency} ${Number(payment.amount).toFixed(2)}`}</span>
+                <span className={`badge ${payment.status === 'complete' ? 'success' : payment.status === 'pending' ? 'warning' : ''}`}>
+                  {payment.is_trial && payment.status === 'complete'
+                    ? currentStatus === 'active' ? 'subscription active' : 'trial setup confirmed'
+                    : payment.status}
+                </span>
                 <small>{new Date(payment.created_at).toLocaleString()}</small>
               </div>
             ))}

@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
 import { Calendar, Download, ExternalLink, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { Application, ApplicationStatus } from '../types';
 import { createApplication, deleteApplication, getApplications, updateApplication, updateApplicationStatus } from '../services/applicationService';
 import { getApiError } from '../utils/apiError';
@@ -45,7 +47,7 @@ export default function TrackerPage() {
   const [role, setRole] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<ApplicationStatus>('preparing');
+  const [status, setStatus] = useState<ApplicationStatus>('saved');
   const [applicationReference, setApplicationReference] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export default function TrackerPage() {
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [subscriptionRequired, setSubscriptionRequired] = useState(false);
 
   useEffect(() => {
     getApplications()
@@ -86,6 +89,7 @@ export default function TrackerPage() {
     setSaving(true);
     setError('');
     setMessage('');
+    setSubscriptionRequired(false);
     try {
       const created = await createApplication({
         companyName: company.trim(),
@@ -101,13 +105,14 @@ export default function TrackerPage() {
       setRole('');
       setSourceUrl('');
       setNotes('');
-      setStatus('preparing');
+      setStatus('saved');
       setApplicationReference('');
       setFollowUpDate('');
       setShowAdd(false);
       setMessage('Application added to your tracker.');
     } catch (saveError) {
       setError(getApiError(saveError, 'Could not add this application.'));
+      setSubscriptionRequired(axios.isAxiosError(saveError) && saveError.response?.status === 402);
     } finally {
       setSaving(false);
     }
@@ -116,6 +121,7 @@ export default function TrackerPage() {
   async function changeStatus(applicationId: string, nextStatus: ApplicationStatus) {
     setError('');
     setMessage('');
+    setSubscriptionRequired(false);
     setUpdatingIds(current => new Set(current).add(applicationId));
     try {
       const updated = await updateApplicationStatus(applicationId, nextStatus);
@@ -123,6 +129,7 @@ export default function TrackerPage() {
       setMessage(`Status updated to ${labelForStatus(nextStatus)}.`);
     } catch (updateError) {
       setError(getApiError(updateError, 'Could not update application status.'));
+      setSubscriptionRequired(axios.isAxiosError(updateError) && updateError.response?.status === 402);
     } finally {
       setUpdatingIds(current => {
         const next = new Set(current);
@@ -229,6 +236,12 @@ export default function TrackerPage() {
       </div>
 
       {error && <div className="error" role="alert">{error}</div>}
+      {subscriptionRequired && (
+        <div className="warning" role="note">
+          A subscription or active trial is required for application preparation and approval.{' '}
+          <Link to="/pricing">Start the 3-day free trial</Link>
+        </div>
+      )}
       {message && <div className="success" role="status">{message}</div>}
 
       {showAdd && (

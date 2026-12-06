@@ -15,6 +15,7 @@ import ApplicationsPage from './pages/ApplicationsPage';
 import TrackerPage from './pages/TrackerPage';
 import NotificationsPage from './pages/NotificationsPage';
 import InterviewPrepPage from './pages/InterviewPrepPage';
+import TechnicalPracticePage from './pages/TechnicalPracticePage';
 import SkillsPage from './pages/SkillsPage';
 import HelpPage from './pages/HelpPage';
 import PrivacyPage from './pages/PrivacyPage';
@@ -85,6 +86,7 @@ export default function App() {
         <Route path="tracker" element={<TrackerPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="interview-prep" element={<InterviewPrepPage />} />
+        <Route path="technical-practice" element={<TechnicalPracticePage />} />
         <Route path="skills" element={<SkillsPage />} />
         <Route path="career-tools" element={<CareerToolsPage />} />
         <Route path="student-hub" element={<StudentHubPage />} />

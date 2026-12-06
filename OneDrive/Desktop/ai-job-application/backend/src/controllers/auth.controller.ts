@@ -365,6 +365,11 @@ export async function oauthGoogle(req: Request, res: Response) {
 
   const { data, error } = await supabaseAnon.auth.getUser(accessToken);
   if (error || !data.user) throw new AppError(401, 'Invalid Supabase social session');
+  const linkedProviders = data.user.app_metadata?.providers;
+  if (data.user.app_metadata?.provider !== 'google'
+    && (!Array.isArray(linkedProviders) || !linkedProviders.includes('google'))) {
+    throw new AppError(403, 'Only Google sign-in is supported.');
+  }
 
   const fullName = sanitizeName(data.user.user_metadata?.full_name || data.user.user_metadata?.name);
   const { userRow } = await ensureUserAndProfile(data.user, fullName);

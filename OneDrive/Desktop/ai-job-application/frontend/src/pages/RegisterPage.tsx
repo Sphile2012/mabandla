@@ -11,7 +11,6 @@ export default function RegisterPage() {
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [linkedInLoading, setLinkedInLoading] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,18 +54,11 @@ export default function RegisterPage() {
     catch (err: any) { setGoogleLoading(false); setLocalError(err?.message || 'Google sign-in is unavailable.'); }
   }
 
-  async function onLinkedIn() {
-    if (!requirePrivacy()) return;
-    setLinkedInLoading(true);
-    try { await authService.signInWithLinkedIn(); }
-    catch (err: any) { setLinkedInLoading(false); setLocalError(err?.message || 'LinkedIn sign-in is unavailable.'); }
-  }
-
   return (
     <div className="auth-wrap">
       <div className="card stack" style={{ width: '100%', maxWidth: 560 }}>
         <h1>Create your account</h1>
-        <p className="muted">Create an account with email and password, or use a connected account.</p>
+        <p className="muted">Create an account with email and password, or continue with Google.</p>
         {localError && <div className="error">{localError}</div>}
         <label className="checkline">
           <input type="checkbox" checked={acceptPrivacy} onChange={e => setAcceptPrivacy(e.target.checked)} />
@@ -104,14 +96,9 @@ export default function RegisterPage() {
         {role === 'jobseeker' ? (
           <>
             <div className="divider"><span>or</span></div>
-            <div className="grid2">
-              <button type="button" className="secondary" onClick={onGoogle} disabled={googleLoading}>
-                {googleLoading ? 'Redirecting...' : 'Continue with Google'}
-              </button>
-              <button type="button" className="secondary" onClick={onLinkedIn} disabled={linkedInLoading}>
-                {linkedInLoading ? 'Redirecting...' : 'Continue with LinkedIn'}
-              </button>
-            </div>
+            <button type="button" className="secondary" onClick={onGoogle} disabled={googleLoading}>
+              {googleLoading ? 'Redirecting...' : 'Continue with Google'}
+            </button>
           </>
         ) : (
           <div className="info">Employer accounts currently use email and password registration so the recruiter role is applied correctly.</div>

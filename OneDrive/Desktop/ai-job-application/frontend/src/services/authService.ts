@@ -59,7 +59,7 @@ export async function resendConfirmation(email: string) {
   return res.data;
 }
 
-async function ensureSocialProviderEnabled(provider: 'google' | 'linkedin_oidc', label: string) {
+async function ensureSocialProviderEnabled(provider: 'google', label: string) {
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error('Supabase sign-in is not configured. Add the Supabase URL and anon key.');
   }
@@ -86,20 +86,6 @@ export async function signInWithGoogle() {
 
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: {
-      redirectTo: `${window.location.origin}/auth/callback`
-    }
-  });
-  if (error) throw error;
-}
-
-export async function signInWithLinkedIn() {
-  if (!isFrontendSupabaseConfigured || !supabase) {
-    throw new Error('LinkedIn sign-in is not configured. Add the Supabase URL and anon key.');
-  }
-  await ensureSocialProviderEnabled('linkedin_oidc', 'LinkedIn');
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'linkedin_oidc',
     options: {
       redirectTo: `${window.location.origin}/auth/callback`
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, ExternalLink, MessageSquare, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
+import { CameraOff, CheckCircle2, ExternalLink, MessageSquare, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
 import api from '../lib/api';
 import type { JobListing } from '../types';
 import { getVerifiedJobs } from '../services/jobService';
@@ -61,7 +61,7 @@ export default function InterviewPrepPage() {
   const [feedback, setFeedback] = useState<InterviewFeedback | null>(null);
   const [feedbackStage, setFeedbackStage] = useState('');
   const [consent, setConsent] = useState(false);
-  const [interviewMode, setInterviewMode] = useState<'structured' | 'micro1'>('structured');
+  const [interviewMode, setInterviewMode] = useState<'structured' | 'micro1'>('micro1');
   const [autoReadQuestions, setAutoReadQuestions] = useState(true);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState('');
@@ -257,6 +257,11 @@ export default function InterviewPrepPage() {
           </button>
         </div>
 
+        <div className="info row" role="note">
+          <CameraOff size={18} aria-hidden="true" />
+          <span><strong>Voice-first, camera-off practice.</strong> This page never requests or uses your camera. Use voice or type your answer; coaching appears only after you submit it. This is practice, not live interview assistance.</span>
+        </div>
+
         {selectedJob && (
           <div className="info">
             Preparing questions for <strong>{selectedJob.title}</strong> at {selectedJob.companyName}.{' '}
@@ -279,7 +284,7 @@ export default function InterviewPrepPage() {
 
         {!question && !complete && (
           <button type="button" onClick={() => void startInterview()} disabled={!rolePosition.trim() || !consent || working}>
-            <Sparkles size={16} /> {working ? 'Preparing interview…' : 'Start structured interview'}
+            <Sparkles size={16} /> {working ? 'Preparing interview…' : interviewMode === 'micro1' ? 'Start Micro1-style practice' : 'Start structured interview'}
           </button>
         )}
 
@@ -308,11 +313,11 @@ export default function InterviewPrepPage() {
                 <small>{answer.length}/5000 characters</small>
               </div>
               <div className="row">
-                <button type="button" className="secondary" onClick={toggleVoiceAnswer} disabled={!voiceInputSupported || working}>
+                <button type="button" onClick={toggleVoiceAnswer} disabled={!voiceInputSupported || working}>
                   {listening ? <MicOff size={15} /> : <Mic size={15} />}
                   {listening ? 'Stop voice answer' : 'Answer by voice'}
                 </button>
-                <button type="button" onClick={() => void submitAnswer()} disabled={!answer.trim() || !consent || working}>
+                <button type="button" className="secondary" onClick={() => void submitAnswer()} disabled={!answer.trim() || !consent || working}>
                   <Send size={15} /> {working ? 'Reviewing your answer…' : 'Submit answer & continue'}
                 </button>
               </div>

@@ -161,11 +161,10 @@ Development roadmap for the AI Job Application Platform, organized by phases.
 ### Week 13: Account Tiers
 - [ ] Free tier limitations
 - [ ] Premium tier features
-- [ ] Payment integration (Stripe/PayFast)
+- [x] PayFast R29/month checkout and 3-day trial (sandbox-configurable; live validation pending)
 - [ ] Subscription management
 - [ ] Billing portal
-- [ ] Feature gating
-- [ ] Trial period
+- [x] Gate application preparation and approval on an active trial/subscription
 
 **Deliverable:** Monetization ready
 

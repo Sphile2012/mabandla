@@ -2,6 +2,7 @@ import { Router } from 'express';
 import OpenAI from 'openai';
 import { authenticate } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { assertApplicationSubscription } from '../middleware/subscription.js';
 import { supabase } from '../lib/supabase.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 
@@ -158,6 +159,7 @@ async function generateInterviewResponse(input: Record<string, unknown>, isAnswe
 
 router.post('/cover-letter', async (req: AuthenticatedRequest, res, next) => {
   try {
+    await assertApplicationSubscription(req.user!.id);
     if (!isRecord(req.body)) throw new AppError(400, 'Cover letter request must be an object.');
     if (req.body.consentAiProcessing !== true) {
       throw new AppError(400, 'Consent is required before sending profile details to the AI provider.');

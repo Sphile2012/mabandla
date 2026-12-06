@@ -680,6 +680,11 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0; }
 .interview-mode-card { display: grid; gap: 3px; padding: 12px 14px; text-align: left; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-soft); color: var(--text); box-shadow: none; }
 .interview-mode-card span { font-size: .82rem; opacity: .75; font-weight: 500; }
 .interview-mode-card.active { border-color: #19727a; background: #e8f4f4; color: #153849; }
+.assessment-question { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 16px; }
+.assessment-question legend { padding: 0 6px; }
+.code-editor, .code-sample { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.code-editor { min-height: 220px; white-space: pre; tab-size: 2; }
+.code-sample { overflow-x: auto; margin: 8px 0 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-soft); color: var(--text); white-space: pre-wrap; }
 
 /* Jobify landing/hero */
 .hero-wrap { padding: 8px 0 24px; }

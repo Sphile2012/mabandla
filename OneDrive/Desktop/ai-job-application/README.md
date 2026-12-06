@@ -191,7 +191,7 @@ VITE_SUPABASE_URL=your_supabase_url
 VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
-4. Apply the SQL files in `supabase/migrations/` to your Supabase project in filename order. Use the Supabase SQL Editor (or your normal reviewed migration workflow). These migrations add private document buckets, confirmed CV extraction fields, verified-job controls, CV versions, match alerts, profile details, and payment records. Do not expose the service-role key in the frontend.
+4. Apply the SQL files in `supabase/migrations/` to your Supabase project in filename order. Use the Supabase SQL Editor (or your normal reviewed migration workflow). These migrations add private document buckets, confirmed CV extraction fields, verified-job controls, CV versions, match alerts, profile details, payment records, and subscription trial fields. Do not expose the service-role key in the frontend.
 
    The latest location migration adds country and postal-code fields to job listings and employer profiles. Job seeker country, province/state, city and postal code are stored in the profile details JSON.
 
@@ -202,11 +202,11 @@ VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
    - Enter the client ID and secret directly in **Supabase → Authentication → Sign In / Providers → Google**, then enable Google.
    - Add your app callback (for local development, `http://localhost:5173/auth/callback`) to Supabase's allowed redirect URLs. Never put the Google client secret in frontend environment variables or chat.
 
-   To enable LinkedIn sign-in, create a LinkedIn OpenID Connect app, use the Supabase project's OAuth callback URL as its redirect URL, then enter the LinkedIn client ID and secret in **Supabase → Authentication → Sign In / Providers → LinkedIn (OIDC)** and enable the provider. Keep provider secrets in Supabase; the frontend only starts OAuth and must never contain a client secret. Add `http://localhost:5173/auth/callback` to the allowed redirect URLs.
+   The app supports Google OAuth and email/password accounts. LinkedIn is available as a profile/job-search link, not as a sign-in provider.
 
 7. For AI CV extraction, interview practice, CV tailoring, or cover-letter drafting, configure `OPENAI_API_KEY` on the backend only. CV tailoring and cover-letter drafting send personal CV/profile information to the configured AI provider only after the user explicitly consents in the UI. Local ATS checklist analysis does not send CV content to the AI provider.
 
-8. For PayFast, begin with `PAYFAST_TEST_MODE=true`. Configure the merchant ID, merchant key, optional passphrase, `API_PUBLIC_URL` (public HTTPS backend), and `FRONTEND_URL` on the server. PayFast must be able to reach `/api/payments/notify`; test checkout and notifications in sandbox before changing to live mode. Plans are monthly and currently priced at R29, R59, and R99. Never expose merchant credentials in the frontend.
+8. For PayFast, begin with `PAYFAST_TEST_MODE=true`. Configure the merchant ID, merchant key, optional passphrase, `API_PUBLIC_URL` (public HTTPS backend), and `FRONTEND_URL` on the server. PayFast must be able to reach `/api/payments/notify`; test the zero-initial-amount trial checkout, recurring notifications, and application access gate in sandbox before changing to live mode. The job seeker plan is R29/month with a 3-day free trial; the user explicitly authorizes recurring billing at checkout. Never expose merchant credentials in the frontend.
 
 9. Job listings are shown only when active, manually verified, and linked to an HTTPS source. New user-submitted listings stay unverified; an authorized reviewer must verify a real source before users can see or match with them. No fake/demo listings are shown as vacancies.
 
