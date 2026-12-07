@@ -2085,7 +2085,6 @@ app.post('/api/payfast-webhook', limiter(60_000, 120, 'Too many requests.'), exp
 
     if (payment.applied_at) return res.send('OK');
     if (raw.payment_status !== 'COMPLETE') return res.send('OK');
-    if (payment.applied_at) return res.send('OK');
 
     if (!userId || !planOk || !Number.isFinite(amount) || Math.abs(amount - PAYFAST_PLANS[tier]) > 0.01) {
       console.error('PayFast ITN: amount/plan mismatch');
