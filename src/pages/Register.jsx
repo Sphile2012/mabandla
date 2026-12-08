@@ -87,7 +87,7 @@ export default function Register() {
       });
 
       const data = await res.json();
-      if (!res.ok && data.code !== 'CONFIRMATION_DELIVERY_FAILED') {
+      if (!res.ok) {
         throw new Error(data.error || 'Registration failed');
       }
 
@@ -101,13 +101,9 @@ export default function Register() {
         account_type: formData.account_type,
       }));
 
-      toast.success('Account created. Check your email to confirm your address.');
+      toast.success('Account created successfully.');
       navigate(withReturnUrl(createPageUrl('Login'), returnUrl), {
         replace: true,
-        state: {
-          confirmationEmail: formData.email,
-          confirmationMessage: data.message || data.error,
-        },
       });
     } catch (err) {
       console.error('Registration error:', err);

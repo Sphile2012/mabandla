@@ -24,10 +24,6 @@ export default function Login() {
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [confirmationEmail, setConfirmationEmail] = useState(location.state?.confirmationEmail || '');
-  const [confirmationMessage, setConfirmationMessage] = useState(location.state?.confirmationMessage || '');
-  const [resendingConfirmation, setResendingConfirmation] = useState(false);
-
   const requestedReturnUrl = getSafeReturnUrl(new URLSearchParams(location.search).get('return_url'));
   const returnUrl = requestedReturnUrl || getPendingFeatureUrl() || createPageUrl('Home');
 
@@ -55,27 +51,6 @@ export default function Login() {
   }, [authError, authenticatedUser, isAuthenticated, isLoadingAuth, navigate, returnUrl]);
 
   const set = (field) => (e) => setFormData((previous) => ({ ...previous, [field]: e.target.value }));
-
-  const handleResendConfirmation = async () => {
-    setResendingConfirmation(true);
-    setError('');
-    try {
-      const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
-      const response = await fetch(`${baseUrl}/auth/resend-confirmation`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: confirmationEmail, return_url: returnUrl }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not resend the confirmation link.');
-      setConfirmationMessage(data.message);
-      toast.success('If your account needs confirmation, a new link is on its way.');
-    } catch (resendError) {
-      setError(resendError.message || 'Could not resend the confirmation link.');
-    } finally {
-      setResendingConfirmation(false);
-    }
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -116,10 +91,6 @@ export default function Login() {
           errorMessage = 'API endpoint not found. Please ensure the backend server is running.';
         } else if (response.status === 401) {
           errorMessage = 'Invalid email or password. Please check your credentials.';
-        } else if (responseData.code === 'EMAIL_NOT_VERIFIED') {
-          setConfirmationEmail(formData.email);
-          setConfirmationMessage(errorMessage);
-          return;
         } else if (response.status === 500) {
           errorMessage = 'Server error. Please try again later.';
         }
@@ -185,21 +156,6 @@ export default function Login() {
             {error && (
               <div role="alert" aria-live="polite" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {error}
-              </div>
-            )}
-            {confirmationMessage && (
-              <div role="status" className="mb-5 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
-                <p>{confirmationMessage}</p>
-                {confirmationEmail && (
-                  <button
-                    type="button"
-                    onClick={handleResendConfirmation}
-                    disabled={resendingConfirmation}
-                    className="mt-2 font-semibold underline underline-offset-2 disabled:opacity-60"
-                  >
-                    {resendingConfirmation ? 'Sending...' : 'Resend confirmation link'}
-                  </button>
-                )}
               </div>
             )}
 

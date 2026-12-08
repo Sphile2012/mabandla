@@ -3,10 +3,26 @@ import assert from 'node:assert/strict';
 import {
   createMonthlySubscriptionFields,
   createPayfastCheckoutHtml,
+  getPayfastCallbackUrls,
   generatePayfastCheckoutSignature,
   generatePayfastSignature,
   pfEncode,
 } from './payfast.js';
+
+describe('getPayfastCallbackUrls', () => {
+  it('creates HTTPS browser return and server notification URLs', () => {
+    assert.deepEqual(getPayfastCallbackUrls('https://www.princemath.co.za'), {
+      return_url: 'https://www.princemath.co.za/PaymentSuccess',
+      cancel_url: 'https://www.princemath.co.za/Pricing?payment=cancelled',
+      notify_url: 'https://www.princemath.co.za/api/payfast-webhook',
+    });
+  });
+
+  it('rejects non-HTTPS and non-origin app URLs', () => {
+    assert.equal(getPayfastCallbackUrls('http://princemath.co.za'), null);
+    assert.equal(getPayfastCallbackUrls('https://princemath.co.za/path'), null);
+  });
+});
 
 describe('generatePayfastSignature', () => {
   it('orders recurring fields as required by PayFast', () => {
@@ -27,9 +43,9 @@ describe('generatePayfastSignature', () => {
     const data = {
       merchant_id: '123456',
       merchant_key: 'keyABC',
-      return_url: 'https://princemath.co.za/PaymentSuccess',
-      cancel_url: 'https://princemath.co.za/Pricing',
-      notify_url: 'https://princemath.co.za/api/payfast-webhook',
+      return_url: 'https://www.princemath.co.za/PaymentSuccess',
+      cancel_url: 'https://www.princemath.co.za/Pricing',
+      notify_url: 'https://www.princemath.co.za/api/payfast-webhook',
       name_first: 'Student',
       name_last: 'User',
       email_address: 'student@example.com',
@@ -48,7 +64,7 @@ describe('generatePayfastSignature', () => {
       optional: '',
     };
 
-    assert.equal(generatePayfastSignature(data, 'test pass'), '0e4109f2204762431448c350affcfa8e');
+    assert.equal(generatePayfastSignature(data, 'test pass'), 'ba9ba9e078c36fe77569d3157d37dc4b');
     assert.notEqual(
       generatePayfastSignature({ second: 'two', first: 'one' }, null),
       generatePayfastSignature({ first: 'one', second: 'two' }, null),
@@ -108,6 +124,7 @@ describe('createPayfastCheckoutHtml', () => {
     }, 'https://www.payfast.co.za/eng/process');
 
     assert.match(html, /action="https:\/\/www\.payfast\.co\.za\/eng\/process"/);
+    assert.match(html, /target="_top" accept-charset="UTF-8"/);
     assert.match(html, /name="item_name" value="Math &amp; &lt;Science&gt;"/);
     assert.match(html, /name="signature" value="abc123"/);
     assert.match(html, /document\.getElementById\('payfast-checkout'\)\.submit\(\)/);

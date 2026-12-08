@@ -43,6 +43,30 @@ const PAYFAST_FIELD_ORDER = [
   'subscription_notify_buyer',
 ];
 
+export function getPayfastCallbackUrls(appOrigin) {
+  try {
+    const url = new URL(appOrigin);
+    if (
+      url.protocol !== 'https:'
+      || url.username
+      || url.password
+      || url.pathname !== '/'
+      || url.search
+      || url.hash
+    ) {
+      return null;
+    }
+
+    return {
+      return_url: `${url.origin}/PaymentSuccess`,
+      cancel_url: `${url.origin}/Pricing?payment=cancelled`,
+      notify_url: `${url.origin}/api/payfast-webhook`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function createMonthlySubscriptionFields(amount, billingDate) {
   return {
     subscription_type: '1',
@@ -129,7 +153,7 @@ export function createPayfastCheckoutHtml(paymentData, paymentUrl) {
 <head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Redirecting to PayFast</title></head>
 <body>
 <p>Redirecting securely to PayFast...</p>
-<form id="payfast-checkout" method="post" action="${escapeHtml(url.href)}">${inputs}</form>
+<form id="payfast-checkout" method="post" target="_top" accept-charset="UTF-8" action="${escapeHtml(url.href)}">${inputs}</form>
 <script>document.getElementById('payfast-checkout').submit();</script>
 </body>
 </html>`;

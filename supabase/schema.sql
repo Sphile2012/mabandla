@@ -630,9 +630,9 @@ create table if not exists feedback (
 );
 
 -- ── Storage bucket ────────────────────────────────────────────────────────────
--- Create a public bucket called "prince-math" in Supabase Storage dashboard,
--- or run:
--- insert into storage.buckets (id, name, public) values ('prince-math', 'prince-math', true);
+-- The API creates "prince-math" as a public image bucket and "prince-math-private"
+-- as a private lesson-video/notes bucket on first use. Never make the private
+-- bucket public; the API issues short-lived signed URLs after access checks.
 
 -- ── Password-reset codes (stored hashed) and download limits ─────────────────
 alter table users add column if not exists otp_hash text;

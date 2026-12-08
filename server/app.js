@@ -38,6 +38,7 @@ import { createDailyChallenge, isCorrectDailyAnswer } from './dailyChallenge.js'
 import {
   createMonthlySubscriptionFields,
   createPayfastCheckoutHtml,
+  getPayfastCallbackUrls,
   generatePayfastCheckoutSignature,
   generatePayfastSignature,
   pfEncode,
@@ -48,6 +49,7 @@ import { isOwnedProfilePhotoUrl, PROFILE_PHOTO_FIELDS } from './profilePhotoRule
 import { getSafeReturnUrl } from '../src/lib/returnUrl.js';
 import { canWatchVideo as userHasVideoAccess } from '../src/lib/access.js';
 import { normalizeSecurityAnswer, SECURITY_QUESTIONS } from '../src/lib/securityQuestions.js';
+import { getSmtpConfig } from './smtpConfig.js';
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 const requiredConfigErrors = [];
@@ -155,7 +157,7 @@ app.get('/api/health', async (_req, res) => {
   const paymentConfiguration = merchantId && merchantKey && passphrase && getAppOrigin()
     ? 'configured'
     : 'not_configured';
-  const emailConfiguration = process.env.SMTP_USER && process.env.SMTP_PASS
+  const emailConfiguration = getSmtpConfig()
     && getAppOrigin()
     ? 'configured'
     : 'not_configured';
@@ -545,7 +547,6 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'A valid email, a name, and a password of at least 8 characters are required.' });
   }
   const securityQuestions = validateSecurityQuestions(req.body.security_questions);
-  const returnUrl = getSafeReturnUrl(req.body.return_url);
   if (!securityQuestions) {
     return res.status(400).json({ error: 'Choose two different security questions and provide an answer of at least 3 characters for each.' });
   }
@@ -556,17 +557,10 @@ app.post('/api/auth/register', async (req, res) => {
   }
   if (existing) return res.status(409).json({ error: 'An account with this email already exists.' });
 
-  if (!(await supportsEmailConfirmation())) {
-    return res.status(503).json({
-      code: 'DATABASE_SCHEMA_NOT_READY',
-      error: 'Account confirmation is not available yet. The database email-confirmation migration must be applied.',
-    });
-  }
-
   const securityQuestionFields = await hashSecurityQuestions(securityQuestions);
   const hash = await bcrypt.hash(password, 12);
   const id = uuidv4();
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from('users')
     .insert({
       id,
@@ -576,24 +570,12 @@ app.post('/api/auth/register', async (req, res) => {
       role: 'student',
       email_verified: false,
       ...securityQuestionFields,
-    })
-    .select()
-    .single();
+    });
   if (error) {
     console.error('Registration account could not be created:', error.message);
     return res.status(400).json({ error: 'Could not create your account. Please try again.' });
   }
-  try {
-    await sendConfirmationEmail(data, returnUrl);
-  } catch (mailError) {
-    console.error('Account confirmation email failed:', mailError.message);
-    return res.status(503).json({
-      code: 'CONFIRMATION_DELIVERY_FAILED',
-      email,
-      error: 'Your account was created, but the confirmation email could not be sent. Request a new link.',
-    });
-  }
-  res.status(201).json({ confirmationRequired: true, message: 'Check your email for a link to confirm your account.' });
+  res.status(201).json({ confirmationRequired: false, message: 'Account created successfully.' });
 });
 
 // POST /api/auth/login
@@ -607,12 +589,6 @@ app.post('/api/auth/login', async (req, res) => {
   // Always run a hash comparison so response time doesn't reveal whether the account exists
   const valid = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
   if (error || !user || !valid) return res.status(401).json({ error: 'Invalid credentials' });
-  if (user.email_verified === false) {
-    return res.status(403).json({
-      code: 'EMAIL_NOT_VERIFIED',
-      error: 'Please confirm your email before signing in.',
-    });
-  }
   const token = signToken(user.id);
   res.json({ token, user: safeUser(user) });
 });
@@ -736,21 +712,17 @@ const hashOtp = (email, otp) => crypto.createHmac('sha256', JWT_SECRET || 'x').u
 let mailer;
 function getMailer() {
   if (mailer !== undefined) return mailer;
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE } = process.env;
-  if (!SMTP_USER || !SMTP_PASS) {
+  const smtpConfig = getSmtpConfig();
+  if (!smtpConfig) {
     mailer = null;
     return mailer;
   }
-  const port = Number(SMTP_PORT || 465);
-  const secure = typeof SMTP_SECURE === 'string' && SMTP_SECURE !== ''
-    ? SMTP_SECURE === 'true'
-    : port === 465;
   mailer = nodemailer.createTransport({
-    host: SMTP_HOST || 'smtp.gmail.com',
-    port,
-    secure,
-    requireTLS: !secure,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    host: smtpConfig.host,
+    port: smtpConfig.port,
+    secure: smtpConfig.secure,
+    requireTLS: !smtpConfig.secure,
+    auth: { user: smtpConfig.user, pass: smtpConfig.pass },
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 20_000,
@@ -1699,10 +1671,11 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
 
   const { merchantId, merchantKey, passphrase } = getPayfastCredentials();
   const appOrigin = getAppOrigin();
+  const callbackUrls = appOrigin ? getPayfastCallbackUrls(appOrigin) : null;
   // PayFast requires a passphrase for recurring subscriptions.
-  if (!merchantId || !merchantKey || !passphrase || !appOrigin) {
+  if (!merchantId || !merchantKey || !passphrase || !callbackUrls) {
     return res.status(503).json({
-      error: 'Payments are not configured yet. Set the PayFast credentials and canonical APP_ORIGIN in the backend environment.',
+      error: 'Payments are not configured yet. Set the PayFast credentials and a canonical HTTPS APP_ORIGIN in the backend environment.',
     });
   }
   const paymentUrl = `${payfastHost()}/eng/process`;
@@ -1719,9 +1692,7 @@ app.post('/api/functions/createPayFastPayment', requireAuth, async (req, res) =>
   const paymentData = {
     merchant_id: merchantId,
     merchant_key: merchantKey,
-    return_url: `${appOrigin}/PaymentSuccess`,
-    cancel_url: `${appOrigin}/Pricing?payment=cancelled`,
-    notify_url: `${appOrigin}/api/payfast-webhook`,
+    ...callbackUrls,
     name_first: nameFirst,
     name_last: nameLast,
     email_address: user.email,
@@ -1872,7 +1843,6 @@ app.post('/api/functions/sendNewVideoNotifications', requireAdmin, async (req, r
     user.role === 'student'
     && user.email
     && user.email !== req.user.email
-    && user.email_verified !== false
     && userHasVideoAccess(user, video)
   ));
 
@@ -1949,6 +1919,7 @@ app.post('/api/payfast-checkout', limiter(60_000, 30, 'Too many checkout attempt
   const amount = Object.hasOwn(PAYFAST_PLANS, tier) ? PAYFAST_PLANS[tier] : null;
   const userId = fields.custom_str1;
   const appOrigin = getAppOrigin();
+  const callbackUrls = appOrigin ? getPayfastCallbackUrls(appOrigin) : null;
   if (
     fields.merchant_id !== String(merchantId)
     || fields.merchant_key !== String(merchantKey)
@@ -1966,10 +1937,10 @@ app.post('/api/payfast-checkout', limiter(60_000, 30, 'Too many checkout attempt
     || !userId
     || !/^\d+$/.test(fields.m_payment_id.slice(userId.length + 1))
     || !fields.m_payment_id.startsWith(`${userId}_`)
-    || !appOrigin
-    || fields.return_url !== `${appOrigin}/PaymentSuccess`
-    || fields.cancel_url !== `${appOrigin}/Pricing?payment=cancelled`
-    || fields.notify_url !== `${appOrigin}/api/payfast-webhook`
+    || !callbackUrls
+    || fields.return_url !== callbackUrls.return_url
+    || fields.cancel_url !== callbackUrls.cancel_url
+    || fields.notify_url !== callbackUrls.notify_url
   ) {
     return res.status(400).json({ error: 'Invalid PayFast checkout details.' });
   }
@@ -2214,6 +2185,14 @@ function ensureBucket(bucket, isPublic) {
     .then(({ error }) => {
       if (error && !/already exists|duplicate/i.test(error.message)) {
         throw error;
+      }
+      if (error) {
+        return supabase.storage.getBucket(bucket).then(({ data, error: lookupError }) => {
+          if (lookupError) throw lookupError;
+          if (data.public !== isPublic) {
+            throw new Error(`Supabase storage bucket "${bucket}" has an unsafe public/private setting.`);
+          }
+        });
       }
     })
     .catch((error) => {
